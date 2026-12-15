@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+ <PropertyGroup>
+  <OutputType>WinExe</OutputType>
+  <TargetFramework>net8.0-windows</TargetFramework>
+  <UseWindowsForms>true</UseWindowsForms>
+  <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+  <EnableWindowsTargeting>true</EnableWindowsTargeting>
+  <ImplicitUsings>enable</ImplicitUsings>
+  <Nullable>enable</Nullable>
+  <AssemblyName>EldenRingLauncher</AssemblyName>
+  <Version>269.0.1</Version>
+  <AssemblyTitle>Зов Междуземья · Elden Ring Launcher</AssemblyTitle>
+  <Product>Зов Междуземья · Elden Ring Launcher</Product>
+  <Description>Зов Междуземья · Elden Ring Launcher</Description>
+  <ApplicationManifest>app.manifest</ApplicationManifest>
+  <ApplicationIcon>Brand/CallOfTheLands.ico</ApplicationIcon>
+  <DebugType>embedded</DebugType>
+  <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+  <PublishTrimmed>false</PublishTrimmed>
+ </PropertyGroup>
+ <ItemGroup><PackageReference Include="System.Security.Cryptography.ProtectedData" Version="8.0.0" /><ProjectReference Include="../deps/SoulsFormatsNEXT/SoulsFormats/SoulsFormats.csproj" /><EmbeddedResource Include="Definitions/TalkParam.xml" LogicalName="EldenRingLauncher.TalkParam.xml" /><EmbeddedResource Include="Definitions/EldenArchivePublicKeys.txt" LogicalName="EldenRingLauncher.EldenArchivePublicKeys.txt" /></ItemGroup>
+ <ItemGroup><EmbeddedResource Include="Tools/me3-windows-amd64.zip" LogicalName="EldenRingLauncher.Tools.me3-windows-amd64.zip" /></ItemGroup>
+
+<ItemGroup><PackageReference Include="Tomlyn" Version="0.18.0" /></ItemGroup><ItemGroup><EmbeddedResource Include="Tools/PresentMon-x64.exe" LogicalName="EldenRingLauncher.Tools.PresentMon.exe" /></ItemGroup> <ItemGroup><EmbeddedResource Include="Definitions/QuestLog-Russian.lang" LogicalName="EldenRingLauncher.QuestLog.Russian" />
+ <EmbeddedResource Include="Definitions/QuestLog-LICENSE.txt" LogicalName="EldenRingLauncher.QuestLog.License" /><EmbeddedResource Include="Definitions/QuestProgress.tsv" LogicalName="EldenRingLauncher.QuestLog.EventRules" /></ItemGroup>
+ <ItemGroup><PackageReference Include="Microsoft.Web.WebView2" Version="1.0.2903.40" /><EmbeddedResource Include="ApprovedUi.zip" LogicalName="EldenRingLauncher.ApprovedUi.zip" /></ItemGroup>
+ <ItemGroup><EmbeddedResource Include="Definitions/UpdatePublicKey.pem" LogicalName="EldenRingLauncher.UpdatePublicKey.pem" Condition="Exists('Definitions/UpdatePublicKey.pem')" /></ItemGroup>
+ <ItemGroup><EmbeddedResource Include="Audio/*.wav" LogicalName="EldenRingLauncher.Audio.%(Filename)%(Extension)" /></ItemGroup>
+ <Target Name="RemoveUnusedWebView2Wpf" BeforeTargets="ResolveAssemblyReferences"><ItemGroup><Reference Remove="@(Reference)" Condition="'%(Reference.Filename)' == 'Microsoft.Web.WebView2.Wpf'" /></ItemGroup></Target>
+</Project>

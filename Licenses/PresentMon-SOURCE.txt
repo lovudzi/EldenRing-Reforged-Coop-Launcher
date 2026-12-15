@@ -1,0 +1,3 @@
+Official MIT release v2.3.1
+https://github.com/GameTechDev/PresentMon/releases/tag/v2.3.1
+Windows x64 EXE SHA-256: 364e5d98d4d134bd54dd25c22ed2ca2f4883f8bc3ed6502bee0c151e3436d30c

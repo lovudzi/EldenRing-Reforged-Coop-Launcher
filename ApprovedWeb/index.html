@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; base-uri 'none'; form-action 'none'"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="Лаунчер Elden Ring для Windows.">
+<title>Зов Междуземья · Elden Ring Launcher</title>
+<link rel="stylesheet" href="style.css"><link rel="stylesheet" href="characters.css">
+<link rel="stylesheet" href="appearance-glass.css">
+</head>
+<body>
+<a class="skip" href="#content">Перейти к разделу</a>
+<img id="world-backdrop" class="world-backdrop" alt="" aria-hidden="true" hidden>
+<div class="app">
+<aside class="rail" aria-label="Боковая панель">
+ <a href="#home" class="brand"><span class="brand-icon" id="brand-glyph"></span><span class="brand-copy"><b>Зов Междуземья</b><small>ELDEN RING LAUNCHER</small></span></a>
+ <div class="rail-caption">ЛАУНЧЕР</div>
+ <nav id="nav" aria-label="Разделы лаунчера"></nav>
+ <div class="rail-foot"><span class="dot teal"></span><span>Elden Ring Launcher<small>Windows x64</small></span></div>
+</aside>
+<div class="surface">
+<header id="window-topbar" class="topbar"><div class="crumb"><button type="button" class="icon-button back-button" id="back-button" data-action="back" title="Назад [Q]" aria-label="Назад, Q" hidden><span aria-hidden="true">←</span> <kbd>[Q]</kbd></button><span class="crumb-origin">Зов Междуземья</span><span class="slash">/</span><strong id="crumb">Главная</strong></div><div class="top-right"><button type="button" class="icon-button" id="size-button" data-action="compact" aria-label="Компактное окно" title="Компактное окно"></button><span class="prototype-tag"><span class="dot amber"></span> ЛАУНЧЕР</span><button type="button" class="icon-button" id="tip-button" data-action="shortcuts" title="Горячие клавиши" aria-label="Горячие клавиши">?</button><div class="window-controls" aria-label="Управление окном">
+ <button type="button" class="window-button" id="window-min" data-action="minimize" title="Свернуть" aria-label="Свернуть"></button>
+ <button type="button" class="window-button" id="window-max" data-action="maximize" title="Развернуть" aria-label="Развернуть"></button>
+ <button type="button" class="window-button window-close" id="window-close" data-action="close" title="Закрыть" aria-label="Закрыть"></button>
+ </div></div></header>
+<main id="content" tabindex="-1"></main>
+<footer class="statusbar"><div id="footer-status"></div><span class="footer-note">ELDEN RING</span></footer>
+</div>
+</div>
+<div class="demo-overlay" id="floating-overlay" hidden></div>
+<div id="startup-intro" class="startup-intro" aria-hidden="true" hidden><img src="brand.svg" alt=""><span></span></div>
+<div id="toast" class="toast" role="status" hidden></div>
+<dialog id="dialog" class="modal" aria-labelledby="modal-title"><div id="dialog-body"></div></dialog>
+<dialog id="path-picker" class="modal path-picker" aria-labelledby="path-picker-title"><div id="path-picker-body"></div></dialog>
+<script src="app.js"></script>
+</body></html>

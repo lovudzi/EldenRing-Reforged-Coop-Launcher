@@ -1,0 +1,16 @@
+/* Background opacity is separate from controls: text and window buttons stay opaque. */
+body{--panel-opacity:88%;--wall-tint:59%}
+body[data-scene]:not(.game-visuals-paused) .surface{
+ background:linear-gradient(180deg,
+  color-mix(in srgb,var(--scene-crest) var(--wall-tint),transparent),
+  color-mix(in srgb,var(--scene-tone) var(--wall-tint),transparent));
+}
+body[data-scene]:not(.game-visuals-paused) .panel{
+ background:linear-gradient(150deg,
+  color-mix(in srgb,var(--scene-glass) var(--panel-opacity),transparent),
+  color-mix(in srgb,var(--scene-tone) var(--panel-opacity),transparent) 130%);
+}
+body[data-scene]:not(.game-visuals-paused) .world-backdrop{opacity:.64}
+body[data-scene]:not(.game-visuals-paused).theme-custom .world-backdrop{opacity:.72}
+body[data-scene] .modal.panel{background:var(--scene-glass)}
+[data-input="panel-opacity"],[data-input="ui-volume"]{width:100%;min-width:0;margin-inline:0}

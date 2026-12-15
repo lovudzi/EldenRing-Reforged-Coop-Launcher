@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-label="Зов Междуземья">
+<defs>
+ <linearGradient id="gold" x1="25%" x2="78%" y1="0%" y2="100%"><stop stop-color="#f8dfa3"/><stop offset=".48" stop-color="#c5a165"/><stop offset="1" stop-color="#755334"/></linearGradient>
+ <radialGradient id="stone" cy="40%"><stop stop-color="#202129"/><stop offset="1" stop-color="#0e1116"/></radialGradient>
+</defs>
+<path d="M128 8 204 34 238 92 238 169 196 218 128 247 60 218 18 169 18 92 52 34Z" fill="url(#stone)" stroke="url(#gold)" stroke-width="4" stroke-linejoin="round"/>
+<path d="M128 19 197 43 227 95 227 165 188 209 128 235 68 209 29 165 29 95 59 43Z" fill="none" stroke="#ad8954" stroke-width="1.5" opacity=".62"/>
+<path d="M75 155a66 66 0 1 1 106 0M73 144a59 59 0 0 1 23-68m87 68a59 59 0 0 0-23-68" fill="none" stroke="url(#gold)" stroke-width="5.5" stroke-linecap="round"/>
+<path d="M128 49 139 83 133 146H123l-6-63Z" fill="url(#gold)"/>
+<path d="M109 145c6 0 10 5 19 5s13-5 19-5l-4 9-10 4v15l-5 9-5-9v-15l-10-4Z" fill="#e1c189"/>
+<path d="M84 136c-12 16-9 37 10 44 14 5 26 0 34-9 8 9 20 14 34 9 19-7 22-28 10-44M97 177l-8 12m70-12 8 12" fill="none" stroke="url(#gold)" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="m128 192 7 9-7 10-7-10Zm-74-73 4 5-4 5-4-5Zm148 0 4 5-4 5-4-5Z" fill="#e8c98e"/>
+</svg>
