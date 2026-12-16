@@ -7,16 +7,17 @@ namespace EldenRingLauncher;
 internal sealed partial class MainForm {
     private static readonly string[] ApprovedCommands=[
         "components-status","components-install","components-cancel",
-        "init","play","stop","mod","build","source","transport","solo","overlay","net-create","net-join","net-leave",
+        "init","play","skip-intro-logos","stop","mod","build","source","transport","solo","overlay","net-create","net-join","net-leave",
         "net-nickname","net-copy","lan-auto","lan-role","lan-ip","sync","diagnostics","confirm-coop-world","quest-share","character-slots","character-stats","stat.apply","quest-catalog","quest-progress","main-hero","save-sync","mod-folder","fps-preset","ui-tap","ui-hover","ui-tab","ui-modal","ui-startup","ui-volume","ui-sound-pack","ui-preview","panel-opacity","wallpaper-opacity","theme","theme-photo","theme-photo-clear","desktop-shortcut","start-shortcut","taskbar-pin",
         "voice-edition","minimize","maximize","window-drag","close","paths","pick-path","open-path","browse-path","set-path","choose-path","scan-mods","scan-cancel",
-        "lan-copy","lan-invite","net-check","ui-pref","coop-password","save-delete-character","hero.transfer","save-transfer","save-history","save-restore","confirm-answer","notice-copy","adapt","tray-start","update-local","update-github","update-auto","update-full"
+        "lan-copy","lan-invite","net-check","ui-pref","coop-password","save-delete-character","hero.transfer","save-transfer","save-history","save-restore","confirm-answer","notice-copy","adapt","tray-start","background-economy","update-local","update-github","update-auto","update-full"
     ];
     private ApprovedWebHost? approvedWeb;
     private static readonly Lazy<bool> WebUpdatePin=new(()=>LauncherUpdate.Availability);
     private readonly System.Windows.Forms.Timer webStateTimer=new(){Interval=550};
     private string? lastWebState,webTransport;
     private object? webHero;
+    private RecognizedBosses.Result? webBossStats;
     private string? activeCharacterSlot;
     private bool confirmedMainHero;
     private (string Account,string Slot,int Index,string Token)? webStatEdit;
@@ -96,9 +97,10 @@ internal sealed partial class MainForm {
                 var accounts=CharacterSaveStore.Accounts();
                 string? id=active!=0?(76561197960265728UL+active).ToString(CultureInfo.InvariantCulture):
                     accounts.Length==1?accounts[0]:null;
-                if(id is null||!accounts.Contains(id,StringComparer.Ordinal))return (Slots:Array.Empty<object>(),Hero:(object?)null,ActiveSlot:(string?)null,ConfirmedMain:false);
+                if(id is null||!accounts.Contains(id,StringComparer.Ordinal))return (Slots:Array.Empty<object>(),Hero:(object?)null,ActiveSlot:(string?)null,ConfirmedMain:false,BossStats:(RecognizedBosses.Result?)null);
                 var preferred=CoopSaveImport.ActiveSlot(snapshot)??"sl2";
                 var slots=new List<object>();object? chosen=null,marked=null;
+                RecognizedBosses.Result? bossStats=null;
                 var history=CharacterProvenance.Load(id);
                 foreach(var slot in CharacterSaveStore.Inventory(id)) {
                     lifetime.Token.ThrowIfCancellationRequested();
@@ -128,11 +130,14 @@ internal sealed partial class MainForm {
                     }).ToArray();
                     string[] transferTargets=CharacterSaveStore.Slots.Where(target=>CharacterSaveStore.CanTransferHero(slot.Slot,target)).ToArray();
                     slots.Add(new{slot=slot.Slot,name=CharacterSaveStore.Title(slot.Slot),changed=slot.Changed?.ToLocalTime().ToString("g",CultureInfo.CurrentCulture),heroes,note,transferTargets});
-                    if(slot.Slot==preferred&&heroes.FirstOrDefault() is {} hero)chosen=hero;
+                    if(slot.Slot==preferred){
+                        if(heroes.FirstOrDefault() is {} hero)chosen=hero;
+                        bossStats=RecognizedBosses.Read(slot.Path,slot.Slot,entries);
+                    }
                 }
-                return (Slots:slots.ToArray(),Hero:snapshot.SyncModSaves?marked??chosen:chosen,ActiveSlot:(string?)preferred,ConfirmedMain:marked is not null);
+                return (Slots:slots.ToArray(),Hero:snapshot.SyncModSaves?marked??chosen:chosen,ActiveSlot:(string?)preferred,ConfirmedMain:marked is not null,BossStats:bossStats);
             },lifetime.Token);
-            if(!closing&&approvedWeb is not null){webSlots=data.Slots;webHero=data.Hero;activeCharacterSlot=data.ActiveSlot;confirmedMainHero=data.ConfirmedMain;PublishWeb(force:true);}
+            if(!closing&&approvedWeb is not null){webSlots=data.Slots;webHero=data.Hero;activeCharacterSlot=data.ActiveSlot;confirmedMainHero=data.ConfirmedMain;webBossStats=data.BossStats;PublishWeb(force:true);}
         }catch(OperationCanceledException){}
         catch(Exception e) when(ContentScan.Recoverable(e)) {
             if(!closing)approvedWeb?.Publish("toast","Не удалось прочитать список сохранений.");
@@ -156,6 +161,8 @@ internal sealed partial class MainForm {
             mods=new{err=Has(Mods.Reforged),coop=Has(Mods.Coop),voice=Has(Mods.Voice),quest=Has(Mods.Quest),fps=Has(Mods.Fps)},
             build=config.FilesMode==BuildFiles.Original?"original":"adapted",
             source=config.ErrCoopSource switch{ErrCoopSource.InsideReforged=>"err",ErrCoopSource.External=>"ext",_=>"auto"},
+            backgroundEconomy=config.BackgroundGameEconomy,backgroundEconomyStatus,skipIntroLogos=config.SkipIntroLogos,
+            bossStats=webBossStats,
             running=knownGameRunning,busy,maximized=WindowState==FormWindowState.Maximized,transport=actual??webTransport??"tier",
             network=d.Network.Tone switch{CardNetworkTone.Connected=>"ready",CardNetworkTone.Waiting=>"search",CardNetworkTone.Missing=>"missing",_=>"idle"},
             questShareConsent,launchSteps=lastTrace?.Steps?.Read().Select(row=>new{label=row.Label,state=row.State}).ToArray(),
@@ -163,10 +170,10 @@ internal sealed partial class MainForm {
             status=statusText,netStatus=d.Network.Text,netDetail=net.WebStatus,
             compatibility=net.WebCompatibility,coopStatus=net.WebCoopStatus,moon=config.AshTheme,hints=config.WebHints,compact=config.WebCompact,
             voiceEdition=(config.SelectedVoiceEdition??ShimonDefault(config)) switch {VoiceEdition.Dub=>"dub",VoiceEdition.VoiceOver=>"voiceover",_=>null},
-            fpsPreset=config.FpsCap switch{0=>"auto",60=>"60",_=>null},playTime=clock.Display,
+            fpsPreset=config.FpsCap switch{0=>"auto",60=>"60",_=>null},playTime=clock.Display,playStats=clock.Snapshot(),
             peerCount=d.Transport==LaunchTransport.EasyTier?room.Peers:d.Transport==LaunchTransport.Lan?seen.Count:0,
             ping=d.Transport==LaunchTransport.EasyTier?room.Ping:null,
-            nickname=net.WebNickname,roomLink=net.WebRoomLink,
+            nickname=net.WebNickname,roomLink=net.WebRoomLink,networkFriends=net.WebFriends,networkPlayers=net.WebFriendCandidates,
             lanDiscoveryEnabled=config.LanDiscoveryEnabled,lanHosting=config.LanHosting,lanDirectPeer=config.LanDirectPeer,
             hero=webHero,characterSlots=webSlots,activeCharacterSlot,saveSync=config.SyncModSaves,
             widgetCaps=new{fps=true,ping=true,quests=true},
@@ -230,7 +237,10 @@ internal sealed partial class MainForm {
             if(action is "close"){Close();return;}
             if(action=="quest-share"){if(Boolean("value",out bool questShare))SetQuestShare(questShare);return;}
             if(action is "confirm-coop-world"){
-                if(lastTrace?.Steps?.CanConfirm==true&&GameLauncher.GameRunning())lastTrace.MarkStep(4);
+                if(lastTrace?.Steps?.CanConfirm==true&&GameLauncher.GameRunning()){
+                    lastTrace.MarkStep(4);
+                    clock.Sample(true,PlayMode());
+                }
                 return;
             }
             if(action is "diagnostics"){
@@ -262,6 +272,8 @@ internal sealed partial class MainForm {
             switch(action){
                 case "open-path":WebOpenPath(a);break;
                 case "theme":SelectTheme(value);break;
+                case "skip-intro-logos" when Boolean("value",out bool skipIntro):
+                    Commit(config with{SkipIntroLogos=skipIntro});break;
                 case "ui-sound-pack":
                     if((value is InterfaceAudio.Relic or InterfaceAudio.Parchment)&&value!=config.UiSoundPack){
                         var audioConfig=config with {UiSoundPack=value};
@@ -315,6 +327,11 @@ internal sealed partial class MainForm {
                 case "update-local":await WebUpdate(false,value);break;
                 case "update-github":await WebUpdate(true,"");break;
                 case "update-full":OpenFullLauncherInstaller();break;
+                case "background-economy" when Boolean("value",out bool lower)&&!WebLocked():
+                    var nextEconomy=config with {BackgroundGameEconomy=lower};
+                    ConfigStore.Save(nextEconomy);config=nextEconomy;
+                    backgroundEconomyStatus=lower?"Включено для подтверждённого одиночного запуска.":"Выключено.";
+                    break;
                 case "update-auto" when Boolean("value",out bool automatic):SetLauncherAutoUpdate(automatic);break;
                 case "lan-copy":WebLanInvite(true,"");break;
                 case "lan-invite":
@@ -380,6 +397,12 @@ internal sealed partial class MainForm {
                     break;
                 case "net-create":webTransport="tier";await net.WebCreate();break;
                 case "net-join" when value.Length>0:webTransport="tier";await net.WebJoin(value);break;
+                case "friend-save" when Has(Mods.Coop)&&webTransport!="lan":
+                    net.WebSaveFriend(a);break;
+                case "friend-remove" when Has(Mods.Coop)&&webTransport!="lan":
+                    net.WebRemoveFriend(a);break;
+                case "friend-join" when Has(Mods.Coop)&&webTransport!="lan":
+                    await net.WebJoinFriend(a);break;
                 case "net-leave":await net.WebDisconnect();break;
                 case "net-nickname" when value.Length>0:net.WebNicknameSet(value);break;
                 case "lan-auto" when Boolean("value",out bool scan):SetLan(scan,config.LanHosting);break;

@@ -541,11 +541,14 @@ internal sealed partial class EasyTierPanel : Panel {
     }
     private void SaveFriend() {
         if(room is null||roster.SelectedItems.Count==0||roster.SelectedItems[0].Tag is not RoomPeer p)return;
+        PersistFriend(p, room);
+    }
+    private void PersistFriend(RoomPeer p, RoomCode currentRoom) {
         if(!RoomCode.ValidNick(p.Nick))throw new IOException("У участника нет допустимого ника.");
-        var existing=prefs.Friends.FindIndex(f=>f.Link==room.Link&&f.Nick.Equals(p.Nick,StringComparison.OrdinalIgnoreCase));
+        var existing=prefs.Friends.FindIndex(f=>f.Link==currentRoom.Link&&f.Nick.Equals(p.Nick,StringComparison.OrdinalIgnoreCase));
         var list=new List<SavedFriend>(prefs.Friends);
-        if(existing>=0)list[existing]=new(p.Nick,room.Link);
-        else {if(list.Count>=64)throw new IOException("В списке уже 64 друга.");list.Add(new(p.Nick,room.Link));}
+        if(existing>=0)list[existing]=new(p.Nick,currentRoom.Link);
+        else {if(list.Count>=64)throw new IOException("В списке уже 64 друга.");list.Add(new(p.Nick,currentRoom.Link));}
         Persist(prefs with {Friends=list});RebuildFriends();status.Text="Друг сохранён. Подключение откроет его последнюю известную комнату.";
     }
     private void RebuildFriends() {

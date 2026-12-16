@@ -16,6 +16,14 @@ internal sealed partial class MainForm : FramelessForm
     private readonly System.Windows.Forms.Timer watcher=new(){Interval=2000};
     private readonly System.Windows.Forms.Timer gameInputPoll=new(){Interval=400};
     private readonly PlayClock clock=new(Path.Combine(Workspace.Root,"playtime.r241"));
+    private string? launchedPlayMode;
+    private string PlayMode()=>launchedPlayMode=="coop"&&lastTrace?.Steps?.WorldConfirmed==true
+        ?"coop-friend":launchedPlayMode??"external";
+
+    private string SelectPlayMode(PreparedRun run) =>
+        run.Plan.Coop is not null||run.Plan.Config.Enabled.HasFlag(Mods.Coop)&&launchSelection?.Transport!=LaunchTransport.Solo
+        ?"coop":run.Plan.Config.Enabled.HasFlag(Mods.Reforged)?"err-solo":
+        run.Plan.Config.Enabled.HasFlag(Mods.Voice)?"voice":run.Plan.Config.Enabled==Mods.None?"vanilla":"modded";
     private bool steamLanguagePending;
     private volatile string? lanHostInvite;
     private string? lanGuestInvite;
@@ -36,9 +44,16 @@ internal sealed partial class MainForm : FramelessForm
     private AutoLaunchDecision? launchSelection;
     private readonly EasyTierPanel net;
     private readonly InGameOverlay overlay=new();
+    private readonly GameFocusPriority gamePriority;
+    private string backgroundEconomyStatus="Жду одиночный запуск; сетевые сессии не меняются.";
     private static readonly TimeSpan LanSearchWindow=TimeSpan.FromSeconds(4.5);
 
     public MainForm(PendingRoom? pending=null,string? startupWarning=null) {
+        gamePriority=new GameFocusPriority(status=> {
+            backgroundEconomyStatus=status;
+            lastTrace?.Add("Приоритет: "+status);
+            PublishWeb();
+        });
         InitLauncherBranding();
         UseFramelessChrome();
         AutoScaleDimensions=new SizeF(96,96);AutoScaleMode=AutoScaleMode.Dpi;
@@ -65,9 +80,9 @@ internal sealed partial class MainForm : FramelessForm
             sampling=true;
             var snapshot=config;
             try {
-                if(gameQuiet){clock.Sample(true);RefreshWebEconomy();return;}
+                if(gameQuiet){clock.Sample(GameLauncher.GameRunning(),PlayMode());RefreshWebEconomy();return;}
                 bool active=GameLauncher.GameRunning();
-                clock.Sample(active);
+                clock.Sample(active,PlayMode());
                 bool wasRunning=knownGameRunning;
                 ApplyEnabled(active);
                 RefreshWebEconomy();
@@ -115,12 +130,12 @@ internal sealed partial class MainForm : FramelessForm
                 e.Cancel=true;SetStatus("Дождитесь выхода из игры, чтобы завершить сеанс.",false);return;
             }
             closing=true;EndOverlayQuestShare(dispose:true);watcher.Stop();gameInputPoll.Stop();lanPoll.Stop();DropLanGuard();lanDiscovery?.Dispose();lanDiscovery=null;
-            clock.Sample(GameLauncher.GameRunning());clock.Save();
+            clock.Sample(GameLauncher.GameRunning(),PlayMode());clock.Save();
             lifetime.Cancel();validating?.Cancel();net.StopOnClose();
         };
         FormClosed+=(_,_)=>{
             if(lanEventsSubscribed)System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged-=OnLanInterfacesChanged;
-            StopApprovedWeb();gameInputPoll.Dispose();lanPoll.Dispose();watcher.Dispose();overlay.Dispose();
+            StopApprovedWeb();gameInputPoll.Dispose();lanPoll.Dispose();watcher.Dispose();overlay.Dispose();gamePriority.Dispose();
         };
     }
 
@@ -373,6 +388,10 @@ internal sealed partial class MainForm : FramelessForm
         catch(Exception e){if(!closing)Error(e);}
         finally{
             if(launcherEco){LaunchResourcePolicy.SetEco(false);launcherEco=false;}
+            if(gameQuiet){
+                gamePriority.End();
+                backgroundEconomyStatus="Сеанс завершён; фоновый приоритет больше не применяется.";
+            }
             gameQuiet=false;watcher.Interval=2000;RefreshWebEconomy();
             busy=false;if(!closing){ApplyEnabled();if(refresh)ValidateNow();}
         }
@@ -692,13 +711,14 @@ internal sealed partial class MainForm : FramelessForm
                 if(previous!=null&&previous!=lastRun)await Task.Run(()=>ConfigBuilder.Cleanup(previous));
                 if(ready.Plan.Coop!=null&&!snapshot.ExperimentalLan)trace.Add(net.ConnectionSummary()+"; игровой матчмейкинг Steam проверяется отдельно.");
                 stage="Запуск игры";
+                string playMode=SelectPlayMode(ready);
                 SetStatus(ready.DirectStockMe3!=null?"Запуск: проверяю прямой профиль в комплектном ME3 Reforged…":
                     GameLauncher.CommandLine(GameLauncher.StartInfo(ready)),false);
                 overlay.Begin(OverlayFpsCap(ready.Plan),snapshot.ExperimentalLan,snapshot.LanPeer,
                     ready.Plan.Coop is null?null:net.OverlayLatency, OverlayQuestSampling.SelectSource(ready),
                     RemoteOverlayQuests);
                 BeginOverlayQuestShare(ready.Plan.Config.ExperimentalLan,ready.Plan.Coop is not null);
-                await Task.Run(()=>GameLauncher.Launch(ready,trace,ct,()=>ShowGameStarted(trace,ready.Plan.Game,snapshot.ExperimentalLan),reason=>{
+                await Task.Run(()=>GameLauncher.Launch(ready,trace,ct,()=>ShowGameStarted(trace,playMode),reason=>{
                     if(!closing&&IsHandleCreated)BeginInvoke((Action)(()=>{if(!closing)SetStatus(reason,true);}));
                 },async proof=>{
                     if(ready.Plan.Config.ExperimentalLan) {
@@ -734,6 +754,7 @@ internal sealed partial class MainForm : FramelessForm
                 trace.Steps?.End();
                 if(!closing)EndOverlayQuestShare();
                 launchSelection=null;
+                launchedPlayMode=null;
                 if(!closing){overlay.End();UpdateAutoLan();RefreshSummary();_=LoadWebCharacters();}
                 if(!closing) {
                     if(sessionRun!=null&&!ct.IsCancellationRequested) {
@@ -782,21 +803,22 @@ internal sealed partial class MainForm : FramelessForm
         },refresh:false);
     }
 
-    private void ShowGameStarted(LaunchTrace trace,string? game=null,bool staged=false) {
+    private void ShowGameStarted(LaunchTrace trace,string playMode) {
         try {
             BeginInvoke((Action)(()=>{
                 if(!closing&&busy&&ReferenceEquals(lastTrace,trace)&&GameLauncher.GameRunning()) {
                     trace.MarkStep(3);
+                    launchedPlayMode=playMode;
                     if(!gameQuiet){
                         gameQuiet=true;watcher.Interval=10000;RefreshWebEconomy();
                         if(!config.Enabled.HasFlag(Mods.Coop))launcherEco=LaunchResourcePolicy.SetEco(true);
                         if(launcherEco)trace.Add("EcoQoS включён для лаунчера на время одиночной игры.");
-                        if(config.HighGamePriority&&game is not null)
-                            _=Task.Run(()=>trace.Add(LaunchResourcePolicy.High(game,staged,trace.BeganUtc)));
+                        gamePriority.Begin(trace.OwnedGame,config.Enabled.HasFlag(Mods.Coop),
+                            config.BackgroundGameEconomy,config.HighGamePriority);
                         // Build buffers are local to the already finished preparation. Leave the reusable disk cache intact.
                         _=Task.Run(()=>GC.Collect(GC.MaxGeneration,GCCollectionMode.Optimized,blocking:false));
                     }
-                    clock.Sample(true);if(trace.FallbackReason is {} reason)SetStatus("Elden Ring запущена без SHIMON. "+reason,true);
+                    clock.Sample(true,PlayMode());if(trace.FallbackReason is {} reason)SetStatus("Elden Ring запущена без SHIMON. "+reason,true);
                     else SetStatus("Elden Ring запущена…",false);}
             }));
         }catch(InvalidOperationException){}

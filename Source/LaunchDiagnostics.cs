@@ -7,6 +7,7 @@ namespace EldenRingLauncher;
 internal sealed class LaunchTrace
 {
     internal DateTime BeganUtc { get; }=DateTime.UtcNow;
+    internal OwnedGameIdentity? OwnedGame {get;set;}
     internal LaunchSteps? Steps {get;init;}
     internal void MarkStep(int step) {
         if(Steps is {} steps&&steps.Advance(step)) {

@@ -53,6 +53,20 @@ try{
     Digest(a,0x300,slotSize);
     File.WriteAllBytes(path,a);
     foreach(var mode in new[]{"err","errcoop","errlocal"})Verify(mode,"unverified-reforged-rules");
+    var format=load.GetType("EldenRingLauncher.CharacterSaveFormat")!;
+    var readSlots=format.GetMethod("Read",BindingFlags.NonPublic|BindingFlags.Static,null,[typeof(string),typeof(bool)],null)!;
+    var boss=load.GetType("EldenRingLauncher.RecognizedBosses")!.GetMethod("Read",BindingFlags.NonPublic|BindingFlags.Static)!;
+    Object Boss(string mode)=>boss.Invoke(null,[path,mode,readSlots.Invoke(null,[path,false])])!;
+    a.AsSpan(flags,0x1BF99F).Clear();
+    a[flags+1383481]=0x20|0x04; // Margit plus an adjacent irrelevant bit.
+    a[flags+1557850]=0x80; // Messmer.
+    Digest(a,0x300,slotSize); File.WriteAllBytes(path,a);
+    var displayed=Boss("co2");
+    Check((int)Prop(displayed,"Defeated")==2&&(int)Prop(displayed,"CheckedCount")==15,"two victories count once each; unrelated bits ignored");
+    Check(Prop(Boss("err"),"Defeated")==null,"ERR is not interpreted as vanilla victory flags");
+    a[flags+1383481]^=0x20; File.WriteAllBytes(path,a);
+    Check(Prop(Boss("co2"),"Defeated")==null,"corrupt slot cannot return a boss total");
+    a.AsSpan(flags,0x1BF99F).Fill(0xff); Digest(a,0x300,slotSize);
     a[flags]^=0xff;File.WriteAllBytes(path,a);
     Verify("err","unverified-layout");
     Digest(a,0x300,slotSize);a[world+4]=(byte)'Z';Digest(a,0x300,slotSize);File.WriteAllBytes(path,a);

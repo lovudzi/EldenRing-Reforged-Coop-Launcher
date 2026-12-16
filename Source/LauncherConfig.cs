@@ -35,6 +35,7 @@ public sealed record LauncherConfig
     public bool AshTheme { get; init; }
     public string WebThemeMode { get; init; }=AppearancePolicy.Default;
     public bool StartupAnimation { get; init; }=true;
+    public bool SkipIntroLogos { get; init; }=true;
     public int PanelOpacity { get; init; }=AppearancePolicy.DefaultPanelOpacity;
     public int WallpaperOpacity { get; init; }=AppearancePolicy.DefaultWallpaperOpacity;
     public bool WebHints { get; init; } = true;
@@ -56,6 +57,7 @@ public sealed record LauncherConfig
     public bool SyncModSaves { get; init; }
     public PrincipalCharacter? MainHero { get; init; }
     public bool HighGamePriority { get; init; }
+    public bool BackgroundGameEconomy { get; init; }
     public string? Fps { get; init; }
     public string? Quest { get; init; }
     public bool QuestPathSelected { get; init; }

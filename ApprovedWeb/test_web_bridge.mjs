@@ -299,3 +299,40 @@ assert.deepEqual(sent.at(-1),{action:'quest-share',arg:'',value:false});
 host('state',{running:false,busy:false,questShareConsent:false,overlayQuests:false});
 assert.match(route('screen'),/data-action="quest-share" data-arg="" disabled/);
 console.log('PASS R273 distinct overlay/one-launch sharing options, opt-in and immediate withdrawal.');
+
+host('state',{running:false,busy:false,mods:{coop:true},transport:'tier',
+ networkFriends:[{id:'a',nick:'Герой <b>',present:true,canAct:true}],
+ networkPlayers:[{id:'b',nick:'Друг',present:true,canAct:true}]});
+assert.match(route('network'),/Герой &lt;b&gt;/);
+assert.match(els.get('content').innerHTML,/data-action="friend-save" data-arg="b"/);
+const friendStart=sent.length;
+run("handle('friend-join','a');handle('friend-save','b');handle('friend-remove','a');handle('friend-save','invalid')");
+assert.deepEqual(sent.slice(friendStart),[
+ {action:'friend-join',arg:'a'},{action:'friend-save',arg:'b'},{action:'friend-remove',arg:'a'}]);
+host('state',{running:true});
+assert.match(els.get('content').innerHTML,/data-action="friend-join" data-arg="a" disabled/);
+run("handle('friend-join','a')");
+assert.equal(sent.length,friendStart+3);
+host('state',{running:false,transport:'lan'});
+assert.doesNotMatch(els.get('content').innerHTML,/data-action="friend-join"/);
+console.log('PASS R274 EasyTier friends: escaped names, opaque ID actions, no action in game or LAN.');
+
+host('state',{running:false,busy:false,skipIntroLogos:true,backgroundEconomy:false,backgroundEconomyStatus:'Кооп и FPS не изменяются.',activeCharacterSlot:'co2',
+ playStats:{totalSeconds:5400,sevenDaySeconds:3600,legacySeconds:1800,days:[{day:'2026-12-16',seconds:3600}],
+  modes:[{id:'err-solo',seconds:1800},{id:'coop-friend',seconds:1800},{id:'<fake>',seconds:3000}]},
+ bossStats:{slot:'co2',defeated:2,checkedCount:15}});
+const qolHome=route('home');
+assert.match(qolHome,/Статистика игры/);
+assert.match(qolHome,/Соло Reforged/);
+assert.match(qolHome,/Кооп с подтверждённым напарником/);
+assert.match(qolHome,/Повержено боссов: 2 · проверено 15 флагов/);
+assert.doesNotMatch(qolHome,/<fake>/);
+assert.match(route('screen'),/Пропуск стартовых логотипов при запуске/);
+assert.match(els.get('content').innerHTML,/data-input="background-economy"/);
+run("handle('skip-intro-logos')");
+assert.deepEqual(sent.at(-1),{action:'skip-intro-logos',arg:'',value:false});
+const noNew=sent.length;
+host('state',{running:true});
+run("handle('skip-intro-logos')");
+assert.equal(sent.length,noNew);
+console.log('PASS R274 statistics, coverage, switch and game lock.');

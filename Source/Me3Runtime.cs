@@ -24,6 +24,19 @@ internal static class Me3Runtime
                 ". Все три файла ME3 должны быть из одного архива Reforged. Обычный ME3 0.13.0 не подходит.");
         return path;
     }
+    internal static bool SupportsIntroLogos(string engine,bool verifiedErrFork,CancellationToken ct) {
+        ct.ThrowIfCancellationRequested();
+        // Full pin of all three official v0.13.0 Windows binaries; do not
+        // infer CLI compatibility from a filename or ProductVersion.
+        if(!verifiedErrFork)return Components.Verified(Components.Me3,engine,ct,requireLocal:false)!=null;
+        try {
+            var host=Path.Combine(Path.GetDirectoryName(engine)!,"me3_mod_host.dll");
+            var cliBytes=Disk.ReadBytes(engine,16*1024*1024);
+            var hostBytes=Disk.ReadBytes(host,16*1024*1024);
+            return GameIntroLogos.HasVendorMarkers(cliBytes,hostBytes);
+        }catch(Exception e) when(ContentScan.Recoverable(e)){return false;}
+    }
+
     private static readonly Regex VersionPrefix=new(@"^v?(?<v>[0-9]+\.[0-9]+\.[0-9]+(?:\.[0-9]+)?)(?:$|[ +\-])",
         RegexOptions.CultureInvariant|RegexOptions.IgnoreCase,TimeSpan.FromMilliseconds(100));
     private static readonly object InstallGate=new();

@@ -16,21 +16,4 @@ internal static class LaunchResourcePolicy {
         try{return SetProcessInformation(launcher.Handle,4,state,12);}
         catch(Exception e) when(e is Win32Exception or InvalidOperationException or EntryPointNotFoundException){return false;}
     }
-    internal static string High(string gameDirectory,bool staged,DateTime began) {
-        string expected=Path.Combine(gameDirectory,"eldenring.exe");
-        string? root=Path.GetDirectoryName(gameDirectory);
-        var candidates=Process.GetProcessesByName("eldenring");
-        try {
-            foreach(var proc in candidates)try {
-                if(proc.HasExited||proc.StartTime.ToUniversalTime()<began||proc.MainModule?.FileName is not string path)continue;
-                string? dir=Path.GetDirectoryName(path);
-                if(!SignatureIndex.Eq(path,expected)&&!(staged&&dir!=null&&root!=null&&
-                    SignatureIndex.Eq(Path.GetDirectoryName(dir),root)&&Path.GetFileName(dir).StartsWith(".elden-lan-",StringComparison.Ordinal)
-                    &&Path.GetFileName(path).Equals("eldenring.exe",StringComparison.OrdinalIgnoreCase)))continue;
-                proc.PriorityClass=ProcessPriorityClass.High;
-                return "Приоритет запущенной игры: High.";
-            }catch(Exception e) when(e is Win32Exception or InvalidOperationException or NotSupportedException){}
-            return "Windows не разрешила подтвердить или повысить приоритет процесса игры. Оставлен штатный приоритет.";
-        }finally{foreach(var p in candidates)p.Dispose();}
-    }
 }

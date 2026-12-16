@@ -430,6 +430,31 @@ function launchSteps(){
   (S.canConfirmCoopWorld?'<p class="muted small">Подтвердите только после того, как увидите напарника в игровом мире.</p>'+button('Подтвердить: друг в мире','confirm-coop-world',{cls:'ghost'}):'')+
   '</section>';
 }
+const playModeLabels={'err-solo':'Соло Reforged','coop-friend':'Кооп с подтверждённым напарником',coop:'Кооп-режим до подтверждения','voice':'Только озвучка',vanilla:'Обычная игра',modded:'Другие моды',external:'Вне лаунчера'};
+function trackedTime(value){
+ const t=Number.isFinite(value)?Math.max(0,Math.floor(value)):0,h=Math.floor(t/3600),m=Math.floor(t%3600/60);
+ return h?h+' ч '+String(m).padStart(2,'0')+' мин':m?m+' мин':t?'меньше минуты':'0 мин';
+}
+function playStatsCard(){
+ const stats=S.playStats;
+ if(!stats||!Array.isArray(stats.days)||!Array.isArray(stats.modes))return '';
+ const modes=stats.modes.filter(x=>Object.hasOwn(playModeLabels,x?.id)&&Number.isFinite(x.seconds)&&x.seconds>0);
+ const days=stats.days.slice(-7).filter(x=>typeof x?.day==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(x.day)&&Number.isFinite(x.seconds));
+ const max=Math.max(60,...days.map(x=>Math.max(0,x.seconds)));
+ const bars=days.map(x=>{
+  const label=x.day.slice(8,10)+'.'+x.day.slice(5,7);
+  const height=Math.max(2,Math.min(100,Math.round(100*x.seconds/max)));
+  return '<li title="'+e(label+' · '+trackedTime(x.seconds))+'" aria-label="'+e(label+' · '+trackedTime(x.seconds))+'"><span class="play-day-bar" style="--play-bar:'+height+'%" aria-hidden="true"></span><span>'+e(x.day.slice(8,10))+'</span></li>';
+ }).join('');
+ const boss=S.bossStats;
+ const bossKnown=boss&&boss.slot===S.activeCharacterSlot&&Number.isSafeInteger(boss.defeated)&&boss.defeated>=0&&Number.isSafeInteger(boss.checkedCount)&&boss.defeated<=boss.checkedCount;
+ return '<section class="panel compact play-stats" aria-label="Статистика игры"><div class="row between"><h3>Статистика игры</h3>'+badge(trackedTime(stats.totalSeconds),'gold')+'</div>'+
+ '<div class="play-stats-grid"><div><h4>По режимам</h4>'+(modes.length?'<dl>'+modes.map(x=>'<div><dt>'+e(playModeLabels[x.id])+'</dt><dd>'+e(trackedTime(x.seconds))+'</dd></div>').join('')+'</dl>':'<p class="muted small">Разбивка появится после запуска игры.</p>')+
+ (stats.legacySeconds>0?'<p class="muted small">Ранее учтено без разбивки: '+e(trackedTime(stats.legacySeconds))+'</p>':'')+'</div>'+
+ '<div><h4>Последние 7 дней · '+e(trackedTime(stats.sevenDaySeconds))+'</h4><ol class="play-days" aria-label="Игровое время по дням">'+bars+'</ol></div></div>'+
+ '<p class="muted small">'+(bossKnown?e('Повержено боссов: '+boss.defeated+' · проверено '+boss.checkedCount+' флагов'):
+ e(boss&&boss.slot===S.activeCharacterSlot&&typeof boss.reason==='string'?boss.reason:'Боссы: нет подтверждённых данных об активном герое'))+'</p></section>';
+}
 function viewHome(){
  const h=selectedHero(),n=networkStatus(),picked=activeSaveSlot();
  return launcherUpdateBanner()+componentOffer()+'<div class="hero-layout"><section class="scene" aria-label="Баннер Междуземья"><span class="scene-index">ТВОЁ ПРИКЛЮЧЕНИЕ</span>'+
@@ -442,7 +467,7 @@ function viewHome(){
  '<div class="fact">'+icon('network',17)+'<span>'+e(n.text)+'</span><span class="dot '+n.state+'"></span></div></div>'+
  button('Открыть сборку','go',{arg:'mods',cls:'ghost',glyph:'arrow'})+'</aside></div>'+
  '<div class="home-bottom"><section class="panel compact hero-card"><img class="hero-avatar" src="hero.webp" alt=""><div class="fill"><div class="eyebrow no-rule">ВЫБРАННЫЙ ГЕРОЙ</div><h3>'+characterTip(e(h.name),heroProvenance(h,picked))+mainHeroCrown(h)+'</h3><div class="muted small">'+(h.level?e([heroMeta(h,picked),h.time].filter(Boolean).join(' · ')):'Выберите персонажа')+'</div>'+homeQuestLine(h)+mainHeroControl()+'</div>'+button('К персонажу','go',{arg:'character',cls:'ghost',glyph:'arrow'})+'</section>'+
- '<section class="panel compact"><div class="row"><span class="dot '+n.state+'"></span><h3>'+e(n.text)+'</h3></div><div class="statline"><span>'+e(n.sub)+'</span>'+(!S.mods.coop?'':button('Сеть','go',{arg:'network',cls:'ghost'}))+'</div></section></div>'+launchSteps();
+ '<section class="panel compact"><div class="row"><span class="dot '+n.state+'"></span><h3>'+e(n.text)+'</h3></div><div class="statline"><span>'+e(n.sub)+'</span>'+(!S.mods.coop?'':button('Сеть','go',{arg:'network',cls:'ghost'}))+'</div></section></div>'+launchSteps()+playStatsCard();
 }
 function toggle(label,value,action,arg,tip,locked=false){
  return '<span class="switch-wrap"'+(S.hints&&tip?' data-tip="'+e(locked?(S.running?'Заблокировано во время игры':'Недоступно сейчас'):tip)+'"':'')+'><button type="button" class="switch" role="switch" aria-label="'+e(label)+'" aria-checked="'+value+'" data-action="'+action+'" data-arg="'+e(arg)+'"'+(locked?' disabled':'')+'></button></span>';
@@ -461,6 +486,15 @@ function viewMods(){
  '<div class="mod-grid">'+cards+'</div><div class="grid cols-2"><section class="panel"><div class="panel-head"><div><h2>Источник кооператива</h2><p class="muted small">Одновременно подключается только одна копия.</p></div>'+mini('coop')+'</div>'+
  '<label class="field"><span class="field-label">Активный источник</span><select data-input="source" '+(locked()||!S.mods.coop?'disabled':'')+'><option value="auto"'+(S.source==='auto'?' selected':'')+'>Автоматически</option><option value="ext"'+(S.source==='ext'?' selected':'')+'>Внешний Seamless Co-op</option><option value="err"'+(S.source==='err'?' selected':'')+'>Копия в папке Reforged</option></select></label></section>'+
  '<section class="panel"><div class="panel-head"><h2>Быстрые действия</h2></div><div class="row">'+button('Папки','show-paths',{arg:'folders',glyph:'mods'})+button('Параметры','show-paths',{arg:'parameters',glyph:'settings'})+button('Адаптировать и проверить','adapt',{glyph:'shield',disabled:locked()})+button('Горячие клавиши','shortcuts',{glyph:'info'})+button('Перейти в соло','solo',{glyph:'shield',disabled:locked()})+'</div><p class="muted small" style="margin-top:11px">Ctrl + Shift + S выключает кооп и сеть лаунчера.</p></section></div></div>';
+}
+function networkFriends(lockedActions){
+ const friends=Array.isArray(S.networkFriends)?S.networkFriends:[];
+ const peers=Array.isArray(S.networkPlayers)?S.networkPlayers:[];
+ const roster=(list,render)=>list.map(render).join('');
+ return '<section class="panel"><div class="panel-head"><div><h2>Друзья</h2><p class="muted small">Список хранится только на этом ПК. Подключение откроет сохранённую комнату, если приглашение ещё действует.</p></div>'+mini('hero')+'</div>'+
+ '<div class="stack">'+(friends.length?roster(friends,f=>'<div class="row">'+mini('hero')+'<div class="fill"><strong>'+e(f.nick)+'</strong><p class="small muted">'+(f.present?'В этой комнате':'Присутствие не подтверждено')+'</p></div>'+
+ button('Подключиться','friend-join',{arg:f.id,glyph:'arrow',disabled:lockedActions||!f.canAct})+button('Убрать','friend-remove',{arg:f.id,cls:'ghost',disabled:lockedActions||!f.canAct})+'</div>'):notice('Пока никого нет. Подключитесь к комнате EasyTier Game и сохраните участника.'))+'</div>'+
+ (peers.length?'<div class="divider"></div><h3>Участники текущей комнаты</h3><div class="stack modal-scan">'+roster(peers,p=>'<div class="row"><strong class="fill">'+e(p.nick)+'</strong>'+button('Добавить в друзья','friend-save',{arg:p.id,disabled:lockedActions||!p.canAct})+'</div>')+'</div>':'')+'</section>';
 }
 function viewNetwork(){
  const n=networkStatus(),lan=S.transport==='lan',ready=S.network==='ready'&&S.mods.coop;
@@ -482,7 +516,7 @@ function viewNetwork(){
  (S.mods.coop&&lan&&S.lanRulesStatus?'<p class="muted small modal-scan">'+e(S.lanRulesStatus)+'</p>':'')+
  (S.mods.coop&&!lan?'<div class="modal-scan">'+notice([S.compatibility,S.coopStatus].filter(Boolean).join(' · ')||'Перед запуском проверьте совместимость сборок вместе с напарником.')+'</div>':'')+
  '<div class="row modal-scan">'+button('Параметры подключения','open-panel',{glyph:'shield',arg:'network'})+
- (S.mods.coop&&!lan?button('Проверить и отправить код','net-check',{glyph:'shield',disabled:locked()||!ready})+button('Передать правила комнаты','sync',{glyph:'coop',disabled:locked()||!ready}):'')+room+'</div></section></div>'+
+ (S.mods.coop&&!lan?button('Проверить и отправить код','net-check',{glyph:'shield',disabled:locked()||!ready})+button('Передать правила комнаты','sync',{glyph:'coop',disabled:locked()||!ready}):'')+room+'</div></section></div>'+(!lan&&S.mods.coop?networkFriends(disabled):'')+
  '<section class="panel compact"><div class="row"><span class="dot teal"></span><h3>VPN и Zapret не отключаются</h3></div><p class="muted small" style="margin-top:6px">Лаунчер не останавливает VPN и Zapret. Маршрут проверяйте в диагностике сети.</p></section></div>';
 }
 function overlayBox(){
@@ -504,6 +538,11 @@ function viewScreen(){
  '<label class="field" style="margin-top:13px"><span id="opacity-label" class="field-label">Непрозрачность '+S.opacity+'%</span><input type="range" min="35" max="100" step="1" value="'+S.opacity+'" data-input="opacity" '+(locked()?'disabled':'')+'></label></section>'+
  '<section class="panel"><div class="panel-head"><div><h2>Предпросмотр</h2><p class="muted small">Положение и прозрачность панели.</p></div>'+mini('eye')+'</div>'+
  '<div class="onscreen" id="onscreen">'+(S.overlay?overlayBox():'<span class="badge">Оверлей выключен</span>')+'</div><div class="row" style="margin-top:13px">'+button('Настройки экрана','open-panel',{glyph:'eye',arg:'screen'})+'<kbd>'+e(S.key)+'</kbd></div></section>'+
+ '<section class="panel compact"><div class="panel-head"><h2>Запуск и производительность</h2>'+mini('eye')+'</div>'+
+ settingRow('Пропуск стартовых логотипов при запуске','Только для поддерживаемого ME3. Штатный запуск Steam и загрузчики без этой опции не меняются.',
+  toggle('Пропуск стартовых логотипов при запуске',S.skipIntroLogos!==false,'skip-intro-logos','','Применяется к следующему запуску',locked()))+
+ '<label class="field"><span class="field-label">Когда игра не в фокусе</span><select data-input="background-economy" '+(locked()?'disabled':'')+'><option value="normal"'+(S.backgroundEconomy===true?'':' selected')+'>Обычный режим в фоне</option><option value="eco"'+(S.backgroundEconomy===true?' selected':'')+'>Экономия в фоне (только соло)</option></select></label>'+
+ '<p class="muted small">'+e(S.backgroundEconomyStatus||'Понижает только приоритет подтверждённого процесса в соло. Кооп и лимит FPS не меняются.')+'</p></section>'+
  '<section class="panel compact"><div class="row between"><div class="fill"><h3>Кэш шейдеров</h3><p class="muted small">Очистка кэша драйвера в этой версии недоступна.</p></div>'+button('Открыть обслуживание','open-panel',{glyph:'cache',arg:'settings',disabled:locked()})+'</div></section></div>';
 }
 function scanActions(){
@@ -1015,7 +1054,14 @@ function handle(action,arg=''){
  case 'transport':return send('transport',undefined,arg);
  case 'overlay-enabled':return send('overlay','enabled',!S.overlay);
  case 'overlay-quests':return send('overlay','quests',S.overlayQuests===false);
+ case 'skip-intro-logos':if(!locked())return send(action,'',S.skipIntroLogos===false);return;
  case 'net-create':case 'net-leave':return send(action);
+ case 'friend-save':case 'friend-remove':case 'friend-join':{
+   if(locked()||!S.mods.coop||S.transport==='lan')return;
+   const source=action==='friend-save'?S.networkPlayers:S.networkFriends;
+   if(Array.isArray(source)&&source.some(row=>row.id===arg&&row.canAct===true))send(action,arg);
+   return;
+ }
  case 'net-join':{
    const invite=(S.invite||'').trim();
    if(!invite)return notify('Вставьте код приглашения.');
@@ -1078,6 +1124,7 @@ document.addEventListener('change',ev=>{
  if(tag==='wallpaper-collection'&&window.WallpaperGallery?.select(currentPhase(),el.value)){updateFrame();return;}
  if(tag==='theme'&&Object.hasOwn(themeNames,el.value))return send('theme',el.value,el.value);
  if(tag==='voice-edition'&&['dub','voiceover'].includes(el.value))send('voice-edition',undefined,el.value);
+ if(tag==='background-economy'&&!locked())return send('background-economy','',el.value==='eco');
  if(tag==='nickname'&&el.value.trim())send('net-nickname',undefined,el.value.trim());
  if(tag==='lan-role')send('lan-role',undefined,el.value);
  if(tag==='lan-ip')send('lan-ip',undefined,el.value.trim());
@@ -1142,7 +1189,7 @@ function applyState(state){
  if(state.themePhotoUri===null)S.themePhotoUri='';
  if(typeof state.maximized==='boolean')S.maximized=state.maximized;
  if(state.mods)for(const id of Object.keys(mods))if(typeof state.mods[id]==='boolean')S.mods[id]=state.mods[id];
- for(const k of ['build','source','running','busy','discovering','discoverySummary','transport','network','status','hero','overlay','overlayQuests','questShareConsent','netStatus','lanHosting','nickname','peerCount','ping','roomLink','assetCapability','characterSlots','characterIndexBase','widgetCaps','saveSync','updatesAvailable','autoLauncherUpdates','availableLauncherUpdate','autoUpdateStatus','fullLauncherInstallerAvailable','buildVersion','revision','lanRulesStatus','compatibility','coopStatus','launchSteps','canConfirmCoopWorld','netDetail','lanDiscoveryEnabled','voiceEdition','fpsPreset','moon','hints','compact','activeCharacterSlot','mainHeroStatus','questProgressEnabled','homeQuestProgress','transferTargets']){
+ for(const k of ['build','source','running','busy','discovering','discoverySummary','transport','network','status','hero','overlay','overlayQuests','questShareConsent','netStatus','lanHosting','nickname','peerCount','ping','roomLink','networkFriends','networkPlayers','assetCapability','characterSlots','characterIndexBase','widgetCaps','saveSync','updatesAvailable','autoLauncherUpdates','availableLauncherUpdate','autoUpdateStatus','fullLauncherInstallerAvailable','buildVersion','revision','lanRulesStatus','compatibility','coopStatus','playStats','bossStats','skipIntroLogos','backgroundEconomy','backgroundEconomyStatus','launchSteps','canConfirmCoopWorld','netDetail','lanDiscoveryEnabled','voiceEdition','fpsPreset','moon','hints','compact','activeCharacterSlot','mainHeroStatus','questProgressEnabled','homeQuestProgress','transferTargets']){
    if(Object.hasOwn(state,k))S[k]=state[k];
  }
  if(state.paths&&typeof state.paths==='object'&&!Array.isArray(state.paths))S.paths={...S.paths,...state.paths};

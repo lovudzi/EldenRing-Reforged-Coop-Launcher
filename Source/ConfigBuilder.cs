@@ -93,7 +93,7 @@ internal sealed class IniDocument
     }
 }
 
-internal sealed record PreparedRun(Plan Plan,string Folder,string? Toml,string? TomlSha256,ReforgedRecipe? Recipe=null,ErrStockLaunch? Stock=null,string? GuardHash=null,string? GuardFile=null,string? ReforgedMe3=null,string? DirectStockMe3=null,string[]? BuildNotes=null,string? EffectiveRegulation=null,CleanCoopRuntime? CoopRuntime=null);
+internal sealed record PreparedRun(Plan Plan,string Folder,string? Toml,string? TomlSha256,ReforgedRecipe? Recipe=null,ErrStockLaunch? Stock=null,string? GuardHash=null,string? GuardFile=null,string? ReforgedMe3=null,string? DirectStockMe3=null,string[]? BuildNotes=null,string? EffectiveRegulation=null,CleanCoopRuntime? CoopRuntime=null,bool IntroLogosSupported=false);
 internal static class ConfigBuilder
 {
     public static string QuoteToml(string value) {
@@ -182,8 +182,10 @@ internal static class ConfigBuilder
             bool me3=p.Config.Mode==LaunchMode.ModEngine3;
             var config=Path.Combine(run,me3?"active_profile.me3":"config_eldenring.toml");
             Disk.Write(config,me3?ProfileBuilder.MakeMe3(dlls,layers,p.Config.Enabled,p.Shimon!=null,recipe):MakeToml(dlls,layers));
+            bool introLogosSupported=me3&&(vendorEngine??p.Engine) is string engine&&
+                Me3Runtime.SupportsIntroLogos(engine,verifiedErrFork:vendorEngine!=null,ct);
             return new(p,run,config,ConflictValidator.Hash(config,ct),recipe,GuardHash:guardHash,GuardFile:guardFile,ReforgedMe3:vendorEngine,BuildNotes:adaptive?.Notes??(p.QuestData==null?null:new[]{"Журнал квестов: пакет script/msg без DLL."}),
-                EffectiveRegulation:layers.Select(x=>Path.Combine(x.Item2,"regulation.bin")).FirstOrDefault(Disk.FileOk),CoopRuntime:coopRuntime);
+                EffectiveRegulation:layers.Select(x=>Path.Combine(x.Item2,"regulation.bin")).FirstOrDefault(Disk.FileOk),CoopRuntime:coopRuntime,IntroLogosSupported:introLogosSupported);
         } catch { Cleanup(run);throw; }
     }
     internal static int RecoverOldRuns(CancellationToken ct,string? root=null,Func<bool>? active=null,DateTime? now=null) {

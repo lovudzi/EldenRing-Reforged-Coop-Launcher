@@ -108,6 +108,7 @@ internal static class GameLauncher
                 start.ArgumentList.Add("--online=false");
                 if(p.Shimon is null){start.ArgumentList.Add("--game");start.ArgumentList.Add("eldenring");}
             }
+            GameIntroLogos.AddArgument(start,p.Config.SkipIntroLogos,run.IntroLogosSupported);
             return start;
         }
         Disk.Check(p.Engine);Disk.Check(Path.Combine(p.Game,"eldenring.exe"));
@@ -188,6 +189,7 @@ internal static class GameLauncher
         if(current.Config.Mode==LaunchMode.ModEngine3&&run.Toml!=null)
             _=LaunchDiagnostics.InspectProfile(run.Toml,ct,trace);
         bool directInvoked=false,gameSeen=false;
+        bool identifyOwned=current.Coop is null && (current.Config.BackgroundGameEconomy||current.Config.HighGamePriority);
         try {
             if(run.Stock is {} native && current.Config.FilesMode!=BuildFiles.Original&&ErrSettings.EnsureInitialized(native.Root))
                 trace.Add("Создан штатный reforged.toml: первый запуск не откроет меню настроек.");
@@ -229,6 +231,9 @@ internal static class GameLauncher
                     info.ArgumentList.Add("--online=false");
                     trace.Add("LAN: подготовлена изолированная копия Game; оригинальная steam_api64.dll не изменялась.");
                 }
+                bool logoFlag=GameIntroLogos.AddArgument(info,current.Config.SkipIntroLogos,
+                    Me3Runtime.SupportsIntroLogos(verified,verifiedErrFork:true,ct));
+                trace.Add(GameIntroLogos.Describe(current.Config.SkipIntroLogos,logoFlag,"ME3 Reforged"));
                 trace.Bind(info,direct.Profile);
                 var text=Disk.ReadText(direct.Profile,128*1024);
                 trace.StockProfile(direct.Profile,text);
@@ -244,7 +249,8 @@ internal static class GameLauncher
                 try {
                     route?.Verify();
                     directInvoked=true;
-                    await Observe(info,trace,ct,started:()=>{gameSeen=true;started?.Invoke();direct.Capture(trace,final:false);});
+                    await Observe(info,trace,ct,started:()=>{gameSeen=true;started?.Invoke();direct.Capture(trace,final:false);},
+                        expectedOwnedGame:identifyOwned?(lan?.GameExe??Path.Combine(current.Game,"eldenring.exe")):null);
                 } finally {
                     direct.Capture(trace,final:true);
                     if(direct.Authored!=null)ShimonRuntimeProof.Save(trace);
@@ -254,7 +260,13 @@ internal static class GameLauncher
             var stockWithVoice=run.Plan.Shimon!=null?run.Stock:null;
             if(stockWithVoice!=null)trace.VoiceEvidence("Для этой сборки Reforged не подтверждён совместимый прямой ME3. Используется штатный режим Offline.");
             try {
+                if(run.IntroLogosSupported&&!Me3Runtime.SupportsIntroLogos(run.ReforgedMe3??current.Engine!,run.ReforgedMe3!=null,ct))
+                    throw new IOException("ME3 изменился после проверки. Повторите запуск.");
                 var launchInfo=StartInfo(run,lan?.GameDirectory,standardSession?.GameDirectory);
+                string routeName=run.Stock!=null?"Штатный Reforged Launcher":
+                    current.Config.Mode==LaunchMode.Standard?(current.Coop is null?"Steam":"Штатный Seamless Co-op"):
+                    current.Config.Mode==LaunchMode.ModEngine2?"ModEngine 2":"Выбранный ME3";
+                trace.Add(GameIntroLogos.Describe(current.Config.SkipIntroLogos,run.IntroLogosSupported,routeName));
                 if(standardSession is not null)trace.Bind(launchInfo,run.Toml);
                 if(lan!=null) {
                     trace.Add("LAN: изолированная Game для Seamless Co-op; запуск Steam не выполняется.");
@@ -266,7 +278,7 @@ internal static class GameLauncher
                 await Observe(launchInfo,trace,ct,started:()=>{
                     started?.Invoke();
                     if(stockWithVoice is {} stockAudio)RefStockAudit.Capture(stockAudio.Root,trace,final:false);
-                });
+                },expectedOwnedGame:identifyOwned?(lan?.GameExe??standardSession?.GameExe??Path.Combine(current.Game,"eldenring.exe")):null);
             }finally{
                 if(stockWithVoice is {} stockAudio)RefStockAudit.Capture(stockAudio.Root,trace,final:true);
             }
@@ -315,11 +327,11 @@ internal static class GameLauncher
     }
 
     internal static Task Observe(ProcessStartInfo info,LaunchTrace trace,CancellationToken ct,TimeSpan? observationLimit=null,
-        Func<bool>? gameProbe=null,Action? started=null) =>
-        Task.Run(()=>ObserveCore(info,trace,ct,observationLimit,gameProbe??GameRunning,started),ct);
+        Func<bool>? gameProbe=null,Action? started=null,string? expectedOwnedGame=null) =>
+        Task.Run(()=>ObserveCore(info,trace,ct,observationLimit,gameProbe??GameRunning,started,expectedOwnedGame),ct);
 
     private static async Task ObserveCore(ProcessStartInfo info,LaunchTrace trace,CancellationToken ct,
-        TimeSpan? observationLimit,Func<bool> gameProbe,Action? started) {
+        TimeSpan? observationLimit,Func<bool> gameProbe,Action? started,string? expectedOwnedGame) {
         bool capture=!info.UseShellExecute;
         info.RedirectStandardOutput=capture;
         info.RedirectStandardError=capture;
@@ -368,6 +380,11 @@ internal static class GameLauncher
             throw new IOException($"Не удалось запустить {Path.GetFileName(info.FileName)} (код Windows {e.NativeErrorCode}). {e.Message}",e);
         }
         trace.Add("PID загрузчика: "+child.Id);
+        DateTime? childStartedUtc=null;
+        int childSession=0;
+        if(expectedOwnedGame is not null)try {
+            childStartedUtc=child.StartTime.ToUniversalTime();childSession=child.SessionId;
+        }catch(Exception e) when(OwnedGameProcess.Unavailable(e)){childStartedUtc=null;}
         bool ownedMe3=Path.GetFileName(info.FileName).Equals("me3.exe",StringComparison.OrdinalIgnoreCase);
         bool readOut=false,readErr=false,ended=false;
         try {
@@ -382,7 +399,12 @@ internal static class GameLauncher
                 bool running=gameProbe();
                 if(running) {
                     gone=null;
-                    if(seen is null){seen=clock.Elapsed;trace.Add("Обнаружен процесс eldenring.exe.");started?.Invoke();}
+                    if(seen is null){
+                        seen=clock.Elapsed;trace.Add("Обнаружен процесс eldenring.exe.");
+                        if(expectedOwnedGame!=null&&childStartedUtc is DateTime rootStart)
+                            trace.OwnedGame=OwnedGameProcess.Find(child,rootStart,childSession,expectedOwnedGame);
+                        started?.Invoke();
+                    }
                     if(clock.Elapsed-seen.Value>=TimeSpan.FromSeconds(8))stable=true;
                 }
                 if(loaderExit is null&&child.HasExited) {

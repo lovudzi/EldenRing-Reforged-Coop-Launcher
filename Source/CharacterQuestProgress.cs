@@ -37,7 +37,7 @@ internal static class CharacterQuestProgress {
 
     // Same checksummed snapshot, and no second file open while the game writes.
     internal static Quest[] Read(FileStream file,CharacterSaveFormat.Entry summary)=>InspectFile(file,summary,false).Quests;
-    private static ReadResult InspectFile(FileStream file,CharacterSaveFormat.Entry summary,bool reforged) {
+    internal static byte[] ReadCheckedFlags(FileStream file,CharacterSaveFormat.Entry summary) {
         int index=summary.Index;
         if(!summary.Active || index is <1 or >10)throw new IOException("Ячейка персонажа пуста.");
         byte[] entry=new byte[0x280010];
@@ -53,12 +53,16 @@ internal static class CharacterQuestProgress {
         if(U32(values,0x60)!=summary.Level||U16(values,0xB4)!=0||Encoding.Unicode.GetString(values.Slice(0x94,nameLen))!=summary.Name)
             throw new IOException("Данные ячейки не совпали со сводкой персонажа.");
         int eventFlags=LocateFlagBlock(body);
+        return body.Slice(eventFlags,FlagBytes).ToArray();
+    }
+    private static ReadResult InspectFile(FileStream file,CharacterSaveFormat.Entry summary,bool reforged) {
+        var flags=ReadCheckedFlags(file,summary);
         // A valid BND4 slot and corroborated block location prove only the layout.
         // Reforged can reuse or repurpose vanilla IDs; evaluate no vanilla
         // predicates without a verified mapping for the producing ERR build.
         if(reforged)return new(Reference(),"unverified-reforged-rules",
             "Блок флагов найден, но значения квестовых флагов этой сборки Reforged не подтверждены. Ниже справочник, а не прогресс героя.");
-        return new(Render(body.Slice(eventFlags,FlagBytes).ToArray()),"vanilla-rules",null);
+        return new(Render(flags),"vanilla-rules",null);
     }
 
     private static string Status(bool? value)=>value switch { true=>"confirmed",false=>"not-confirmed",_=>"unknown" };
