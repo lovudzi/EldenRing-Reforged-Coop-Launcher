@@ -53,7 +53,7 @@ internal sealed partial class MainForm {
     }
 
     private void InitLauncherBranding() {
-        Text=Branding.Title;
+        Text=Branding.Title+" · R"+LauncherUpdate.CurrentVersion.ToString(3);
         Icon=Branding.Icon;
         trayMenu=new ContextMenuStrip{ShowImageMargin=false,BackColor=Color.FromArgb(21,24,30),ForeColor=Color.FromArgb(236,221,191)};
         var open=new ToolStripMenuItem("Открыть лаунчер");

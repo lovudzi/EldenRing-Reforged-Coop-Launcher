@@ -2,7 +2,10 @@ namespace EldenRingLauncher;
 
 internal static class AppearancePolicy {
     internal const string Default="night";
-    internal const int DefaultPanelOpacity=88;
+    internal const int DefaultPanelOpacity=78;
+    internal const int DefaultWallpaperOpacity=83;
+    internal static bool IsWallpaperOpacity(int value)=>value is >=0 and <=100;
+    internal static int WallpaperOpacity(int value)=>IsWallpaperOpacity(value)?value:DefaultWallpaperOpacity;
     internal static bool IsPanelOpacity(int value)=>value is >=45 and <=100;
     internal static int PanelOpacity(int value)=>IsPanelOpacity(value)?value:DefaultPanelOpacity;
     internal static bool IsMode(string? mode)=>mode is "day" or "night" or "windows" or "clock";

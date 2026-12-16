@@ -48,7 +48,7 @@ const bridge=window.chrome?.webview;
 const S={
  page:'home',mods:{err:false,coop:false,voice:false,quest:false,fps:false},build:'original',source:'auto',
  running:false,busy:false,connected:false,transport:'tier',network:'idle',peerCount:0,ip:'',autoScan:false,role:'host',
- overlay:false,corner:'right',opacity:82,key:'Shift + F2',shown:false,compact:false,moon:false,hints:true,maximized:false,theme:'clock',themeState:null,windowsDark:null,startupAnimation:null,panelOpacity:88,themePhotoUri:'',uiSounds:false,uiSoundVolume:15,uiSoundPack:'relic',
+ overlay:false,corner:'right',opacity:82,key:'Shift + F2',shown:false,compact:false,moon:false,hints:true,maximized:false,theme:'clock',themeState:null,windowsDark:null,startupAnimation:null,panelOpacity:78,wallpaperOpacity:83,themePhotoUri:'',uiSounds:false,uiSoundVolume:15,uiSoundPack:'relic',
  hero:null,characters:null,status:'',netStatus:'',roomLink:'',assetCapability:{},paths:{},charView:0,quests:null,stats:null,statDraft:null,questProgress:null,homeQuestProgress:null
 };
 const main=document.getElementById('content'),toastEl=document.getElementById('toast'),dialog=document.getElementById('dialog'),picker=document.getElementById('path-picker');
@@ -104,11 +104,37 @@ function customThemePhoto(){
 }
 let themePreviewKey='';
 const validPanelOpacity=v=>Number.isInteger(v)&&v>=45&&v<=100;
-function previewPanelOpacity(v){
- if(!validPanelOpacity(v))return;
- document.body.style?.setProperty('--panel-opacity',v+'%');
- document.body.style?.setProperty('--wall-tint',Math.round(20+(v-45)*50/55)+'%');
- const label=$('panel-opacity-label');if(label) label.textContent='Непрозрачность панелей · '+v+'%';
+const validWallpaperOpacity=v=>Number.isInteger(v)&&v>=0&&v<=100;
+const appearanceSliders={
+ 'panel-opacity':{key:'panelOpacity',label:'Непрозрачность стекла',valid:validPanelOpacity},
+ 'wallpaper-opacity':{key:'wallpaperOpacity',label:'Видимость фоновых обоев',valid:validWallpaperOpacity}
+};
+let appearanceDrag=null;
+const pendingAppearance={};
+function previewAppearance(input,v){
+ const spec=appearanceSliders[input];if(!spec?.valid(v))return;
+ document.body.style?.setProperty('--'+input,v+'%');
+ const label=$(input+'-label');if(label) label.textContent=spec.label+' · '+v+'%';
+}
+function applyAppearanceValue(input,v){
+ const spec=appearanceSliders[input];
+ if(!spec?.valid(v))return;
+ const pending=pendingAppearance[input];
+ if(pending&&v!==pending.value&&Date.now()<pending.until)return;
+ delete pendingAppearance[input];
+ S[spec.key]=v;
+}
+function commitAppearance(input,v){
+ const spec=appearanceSliders[input];
+ if(locked()||!spec?.valid(v)||S[spec.key]===v)return;
+ S[spec.key]=v;pendingAppearance[input]={value:v,until:Date.now()+2500};
+ previewAppearance(input,v);send(input,undefined,v);
+}
+function endAppearanceDrag(commit){
+ const drag=appearanceDrag;if(!drag)return;
+ appearanceDrag=null;
+ if(commit&&!drag.el.disabled)commitAppearance(drag.input,Number(drag.el.value));
+ if(drag.redraw)render();
 }
 function updateFrame(){
  const phase=currentPhase(), photo=customThemePhoto(), backdrop=$('world-backdrop'), root=document.body;
@@ -118,7 +144,7 @@ function updateFrame(){
  max.title=S.maximized?'Восстановить окно':'Развернуть';
  max.setAttribute('aria-label',max.title);
  if(!S.connected)return;
- previewPanelOpacity(S.panelOpacity);
+ previewAppearance('panel-opacity',S.panelOpacity);previewAppearance('wallpaper-opacity',S.wallpaperOpacity);
  if(root.dataset)root.dataset.scene=phase;
  root.classList.toggle('game-visuals-paused',S.running===true);
  root.classList.toggle('theme-custom',!!photo);
@@ -184,8 +210,12 @@ function themeSettings(){
  Object.entries(themeNames).map(([v,label])=>'<option value="'+v+'"'+(S.theme===v?' selected':'')+'>'+label+'</option>').join('')+'</select></label>'+
  gallerySettings(photo)+
  settingRow('Анимация при запуске','Короткое появление эмблемы при запуске',toggle('Анимация при запуске',S.startupAnimation===true,'startup-animation','','При запуске лаунчера',locked()))+
- '<label class="field modal-scan"><span id="panel-opacity-label" class="field-label">Непрозрачность панелей · '+S.panelOpacity+'%</span>'+
+ '<label class="field modal-scan"><span id="panel-opacity-label" class="field-label">Непрозрачность стекла · '+S.panelOpacity+'%</span>'+
  '<input data-input="panel-opacity" type="range" min="45" max="100" step="1" value="'+S.panelOpacity+'"'+(locked()?' disabled':'')+'></label>'+
+ '<label class="field modal-scan"><span id="wallpaper-opacity-label" class="field-label">Видимость фоновых обоев · '+S.wallpaperOpacity+'%</span>'+
+ '<input data-input="wallpaper-opacity" type="range" min="0" max="100" step="1" value="'+S.wallpaperOpacity+'"'+(locked()?' disabled':'')+'></label>'+
+ '<p class="muted small appearance-note">Эти настройки не делают текст или окно Windows прозрачными. При выключенных эффектах стекло становится матовым, а видимость обоев всё равно регулируется.</p>'+
+
  '<div class="row modal-scan"><span id="theme-caption" class="muted small">'+e(photo?'Фон: ваша фотография':'Фон: '+sceneNames[currentPhase()])+'</span></div>'+
  (photo&&!S.running?'<img class="theme-photo-preview" src="'+e(photo)+'" alt="Ваша фотография для фона" loading="lazy">':'')+
  '<div class="row modal-scan">'+button('Выбрать фото…','theme-photo',{glyph:'eye',disabled:locked()})+
@@ -567,6 +597,13 @@ function renderOverlay(){
  const inline=$('onscreen');if(inline)inline.innerHTML=S.overlay?overlayBox():'<span class="badge">Оверлей выключен</span>';
 }
 function render({scroll=false}={}){
+ // Replacing an active range element aborts Windows/Chromium's native drag.
+ // Host status updates can wait until pointer release; CSS preview remains live.
+ if(appearanceDrag){
+   if(!scroll&&!locked()){appearanceDrag.redraw=true;return;}
+   appearanceDrag=null;
+ }
+
  const previous=document.activeElement;const action=previous?.dataset.action,arg=previous?.dataset.arg;
  const charA=previous?.dataset.char,charV=previous?.dataset.arg;
  const input=previous?.dataset.input,selection=input==='invite'?[previous.selectionStart,previous.selectionEnd]:null;
@@ -575,6 +612,11 @@ function render({scroll=false}={}){
  document.body.classList.toggle('alt-chronicle',glassPrefs.chronicle);document.body.classList.toggle('effects-quiet',glassPrefs.quiet);
  $('nav').innerHTML=nav.map(([key,title,short,glyph])=>'<a href="#'+key+'" class="nav-link '+(S.page===key?'active':'')+'" aria-label="'+title+'"'+(S.page===key?' aria-current="page"':'')+'>'+icon(glyph,19)+'<span class="nav-full">'+title+'</span><span class="nav-short">'+short+'</span></a>').join('');
  $('crumb').textContent=nav.find(x=>x[0]===S.page)?.[1]||'Главная';
+ const version=typeof S.buildVersion==='string'&&/^\d{1,5}\.\d{1,5}\.\d{1,5}$/.test(S.buildVersion)?'R'+S.buildVersion:'';
+ const versionBadge=$('build-indicator'), railBuild=$('rail-build');
+ if(versionBadge)versionBadge.textContent=version||'ELDEN RING';
+ if(railBuild)railBuild.textContent=version?'Windows x64 · '+version:'Windows x64';
+
  $('size-button').setAttribute('aria-pressed',String(S.compact));
  $('size-button').classList.toggle('selected',S.compact);
  $('size-button').title=S.compact?'Развернуть навигацию':'Свернуть навигацию';
@@ -988,6 +1030,18 @@ document.addEventListener('click',ev=>{
  }
  if(btn)handle(btn.dataset.action,btn.dataset.arg);
 });
+document.addEventListener('pointerdown',ev=>{
+ const el=ev.target;
+ if(locked()||el?.disabled||el?.type!=='range'||!Object.hasOwn(appearanceSliders,el.dataset?.input))return;
+ appearanceDrag={el,input:el.dataset.input,id:ev.pointerId,redraw:false};
+},{passive:true});
+document.addEventListener('pointerup',ev=>{
+ if(appearanceDrag?.id===ev.pointerId)setTimeout(()=>{if(appearanceDrag?.id===ev.pointerId)endAppearanceDrag(true);},0);
+},{passive:true});
+document.addEventListener('pointercancel',ev=>{
+ if(appearanceDrag?.id!==ev.pointerId)return;
+ endAppearanceDrag(false);updateFrame();
+},{passive:true});
 document.addEventListener('change',ev=>{
  const el=ev.target, tag=el.dataset.input;
  if(locked()||el.disabled)return;
@@ -999,7 +1053,10 @@ document.addEventListener('change',ev=>{
  }
  if(tag==='ui-sound-pack'&&Object.hasOwn(soundPackNames,el.value))return send('ui-sound-pack',undefined,el.value);
  if(tag==='ui-volume'){const v=Number(el.value);if(Number.isInteger(v)&&v>=0&&v<=100)return send('ui-volume',undefined,v);}
- if(tag==='panel-opacity'){const value=Number(el.value);if(validPanelOpacity(value))return send('panel-opacity',undefined,value);}
+ if(Object.hasOwn(appearanceSliders,tag)){
+   if(appearanceDrag?.el===el){endAppearanceDrag(true);return;}
+   return commitAppearance(tag,Number(el.value));
+ }
  if(tag==='wallpaper-collection'&&window.WallpaperGallery?.select(currentPhase(),el.value)){updateFrame();return;}
  if(tag==='theme'&&Object.hasOwn(themeNames,el.value))return send('theme',el.value,el.value);
  if(tag==='voice-edition'&&['dub','voiceover'].includes(el.value))send('voice-edition',undefined,el.value);
@@ -1013,7 +1070,7 @@ document.addEventListener('change',ev=>{
 });
 document.addEventListener('input',ev=>{
  const el=ev.target;
- if(el.dataset.input==='panel-opacity'&&!el.disabled)previewPanelOpacity(Number(el.value));
+ if(Object.hasOwn(appearanceSliders,el.dataset.input)&&!el.disabled)previewAppearance(el.dataset.input,Number(el.value));
  if(el.dataset.input==='ui-volume'){
    const label=$('ui-volume-label');if(label)label.textContent='Громкость звуков лаунчера · '+el.value+'%';
  }
@@ -1057,7 +1114,8 @@ function applyState(state){
  if(Object.hasOwn(themeNames,state.theme))S.theme=state.theme;
  if(Object.hasOwn(sceneNames,state.themeState))S.themeState=state.themeState;
  if(typeof state.startupAnimation==='boolean')S.startupAnimation=state.startupAnimation;
- if(validPanelOpacity(state.panelOpacity))S.panelOpacity=state.panelOpacity;
+ applyAppearanceValue('panel-opacity',state.panelOpacity);
+ applyAppearanceValue('wallpaper-opacity',state.wallpaperOpacity);
  if(typeof state.uiSounds==='boolean')S.uiSounds=state.uiSounds;
  if(Object.hasOwn(soundPackNames,state.uiSoundPack))S.uiSoundPack=state.uiSoundPack;
  if(Number.isInteger(state.uiSoundVolume)&&state.uiSoundVolume>=0&&state.uiSoundVolume<=100)S.uiSoundVolume=state.uiSoundVolume;
@@ -1066,7 +1124,7 @@ function applyState(state){
  if(state.themePhotoUri===null)S.themePhotoUri='';
  if(typeof state.maximized==='boolean')S.maximized=state.maximized;
  if(state.mods)for(const id of Object.keys(mods))if(typeof state.mods[id]==='boolean')S.mods[id]=state.mods[id];
- for(const k of ['build','source','running','busy','discovering','discoverySummary','transport','network','status','hero','overlay','netStatus','lanHosting','nickname','peerCount','ping','roomLink','assetCapability','characterSlots','characterIndexBase','widgetCaps','saveSync','updatesAvailable','autoLauncherUpdates','availableLauncherUpdate','autoUpdateStatus','revision','lanRulesStatus','compatibility','coopStatus','netDetail','lanDiscoveryEnabled','voiceEdition','fpsPreset','moon','hints','compact','activeCharacterSlot','mainHeroStatus','questProgressEnabled','homeQuestProgress','transferTargets']){
+ for(const k of ['build','source','running','busy','discovering','discoverySummary','transport','network','status','hero','overlay','netStatus','lanHosting','nickname','peerCount','ping','roomLink','assetCapability','characterSlots','characterIndexBase','widgetCaps','saveSync','updatesAvailable','autoLauncherUpdates','availableLauncherUpdate','autoUpdateStatus','buildVersion','revision','lanRulesStatus','compatibility','coopStatus','netDetail','lanDiscoveryEnabled','voiceEdition','fpsPreset','moon','hints','compact','activeCharacterSlot','mainHeroStatus','questProgressEnabled','homeQuestProgress','transferTargets']){
    if(Object.hasOwn(state,k))S[k]=state[k];
  }
  if(state.paths&&typeof state.paths==='object'&&!Array.isArray(state.paths))S.paths={...S.paths,...state.paths};

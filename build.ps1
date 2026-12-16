@@ -1,4 +1,4 @@
-param([string]$Output = 'publish', [string]$Version = '271.0.0')
+param([string]$Output = 'publish', [string]$Version = '271.0.1')
 $ErrorActionPreference = 'Stop'
 if ($Version -notmatch '^[1-9][0-9]{0,4}\.[0-9]{1,5}\.[0-9]{1,5}$') { throw 'Ожидается числовая версия X.Y.Z.' }
 Set-Location $PSScriptRoot

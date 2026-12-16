@@ -89,3 +89,56 @@ body.alt-chronicle .scene .lead{max-width:38ch}
 body.alt-chronicle .home-bottom{grid-template-columns:minmax(0,1.3fr) minmax(0,1fr)}
 @media(max-width:740px){body.alt-chronicle .home-bottom{grid-template-columns:minmax(0,1fr)}}
 @media(max-height:520px) and (min-width:481px){.rail .brand{margin-block-end:12px}.rail .rail-caption{margin-block-end:6px}.nav-link{min-height:37px}.rail-foot{margin-block-start:12px}}
+
+/* R271.0.1: wallpaper, glass material and readable controls are separate layers. */
+html{color-scheme:dark;overflow:hidden}
+body{--wallpaper-opacity:83%;--wall-scrim:37%;--glass-base:#202737;--glass-deep:#131a27;--glass-ink:#f7f8fb;--glass-copy:#d9dee7;--glass-rim:#d8e6ff35;--glass-shadow:#03081254;--glass-split:#a2b3d72e}
+body:is([data-scene=morning],[data-scene=day]){--wall-scrim:27%;--glass-base:#fff9ea;--glass-deep:#f1ddba;--glass-ink:#231d18;--glass-copy:#362d23;--glass-rim:#fffaf0a0;--glass-shadow:#47351028;--glass-split:#5e512632}
+body[data-scene]{background:var(--scene-crest);overflow:hidden}
+html body[data-scene]:not(.game-visuals-paused) .world-backdrop,html body[data-scene]:not(.game-visuals-paused).theme-custom .world-backdrop{opacity:var(--wallpaper-opacity)}
+body[data-scene]:not(.game-visuals-paused) .surface{background:linear-gradient(180deg,color-mix(in srgb,var(--scene-crest) var(--wall-scrim),transparent),color-mix(in srgb,var(--scene-tone) var(--wall-scrim),transparent))}
+html body[data-scene] :is(.panel:not(.modal),.mod-row,.rail,.topbar,.statusbar,dialog.modal,.modal.panel,.page-head){
+ color:var(--glass-ink);border-color:var(--glass-split);
+ background:linear-gradient(151deg,color-mix(in srgb,var(--glass-base) var(--panel-opacity),transparent),color-mix(in srgb,var(--glass-deep) var(--panel-opacity),transparent))
+}
+html body[data-scene] :is(.panel:not(.modal),.mod-row,.rail,.topbar,.statusbar,dialog.modal,.modal.panel,.page-head) :is(.muted,.mode-sub,.field-label,.f-state,.mod-row p){color:var(--glass-copy)}
+body[data-scene] .page-head{border:1px solid var(--glass-split);border-radius:13px;padding:8px 12px}
+@supports (backdrop-filter:blur(1px)){
+ html body[data-scene]:not(.game-visuals-paused):not(.effects-quiet) :is(.panel:not(.modal),.mod-row,.rail,.topbar,.statusbar,dialog.modal,.modal.panel,.page-head){
+  background:linear-gradient(151deg,var(--glass-rim),transparent 13%),linear-gradient(151deg,color-mix(in srgb,var(--glass-base) var(--panel-opacity),transparent),color-mix(in srgb,var(--glass-deep) var(--panel-opacity),transparent));
+  box-shadow:inset 0 1px var(--glass-rim),0 5px 18px var(--glass-shadow);
+  backdrop-filter:blur(9px) saturate(126%);
+ }
+ html body[data-scene]:not(.game-visuals-paused):not(.effects-quiet) :is(.rail,.topbar,.statusbar){backdrop-filter:blur(12px) saturate(124%)}
+ html body[data-scene]:not(.game-visuals-paused):not(.effects-quiet) dialog.modal{backdrop-filter:blur(16px) saturate(121%);box-shadow:inset 0 1px var(--glass-rim),0 20px 60px #06080470}
+ html body[data-scene]:not(.game-visuals-paused):not(.effects-quiet) dialog.modal::backdrop{background:#08090b45;backdrop-filter:none}
+}
+html body[data-scene] :is(.fact-list,.fact,.component-list,.component-row,.roster,.segmented,.mod-row-bottom){background:transparent;backdrop-filter:none}
+html body[data-scene] :is(.fact,.component-row){border-color:var(--glass-split)}
+html body[data-scene]:not(.game-visuals-paused) :is(.notice,.hint,.path-entry,.ch-quest,.ch-stat,.ch-backup,.player,.select-card){
+ background:color-mix(in srgb,var(--glass-base) 42%,transparent);border-color:var(--glass-split);color:var(--glass-ink)
+}
+html body[data-scene].effects-quiet:not(.game-visuals-paused) :is(.panel:not(.modal),.mod-row,.rail,.topbar,.statusbar,dialog.modal,.modal.panel,.page-head){
+ backdrop-filter:none;box-shadow:none;background:color-mix(in srgb,var(--glass-base) var(--panel-opacity),transparent)
+}
+html body[data-scene].game-visuals-paused :is(.panel:not(.modal),.mod-row,.rail,.topbar,.statusbar,dialog.modal,.modal.panel,.page-head){
+ backdrop-filter:none;box-shadow:none;background:var(--glass-base)
+}
+html:has(body:is([data-scene=morning],[data-scene=day])){color-scheme:light}
+body:is([data-scene=morning],[data-scene=day]) :is(main,.rail,.modal){scrollbar-color:#78664988 transparent}
+[data-input="wallpaper-opacity"]{width:100%;min-width:0;margin-inline:0;accent-color:var(--gold-hi)}
+#build-indicator{font-variant-numeric:tabular-nums;white-space:nowrap;letter-spacing:.055em}
+@media(max-width:480px){#build-indicator{display:inline;white-space:nowrap;font-size:.68rem;letter-spacing:0}}
+@media(prefers-reduced-motion:reduce){.surface::before{display:none!important}}
+@media(prefers-contrast:more),(forced-colors:active){
+ html body[data-scene] :is(.panel:not(.modal),.mod-row,.rail,.topbar,.statusbar,dialog.modal,.modal.panel,.page-head){
+  backdrop-filter:none!important;background:var(--glass-base)!important;box-shadow:none!important;border-color:currentColor!important
+ }
+ html body[data-scene] :is(.world-backdrop,.surface:before){display:none!important}
+}
+/* Match the high-specificity day-theme rules from the original palette. */
+html body[data-scene] .surface main .fact-list,
+html body[data-scene] .surface main .fact,
+html body[data-scene] .surface main .segmented,
+html body[data-scene] .surface main .component-row,
+html body[data-scene] .surface main .component-list{background:transparent}
