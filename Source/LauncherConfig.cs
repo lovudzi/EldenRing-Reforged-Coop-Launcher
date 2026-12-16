@@ -48,6 +48,7 @@ public sealed record LauncherConfig
     public bool OverlayRight { get; init; } = true;
     public int OverlayOpacity { get; init; } = 78;
     public bool OverlayUseInsert { get; init; }
+    public bool OverlayQuests { get; init; } = true;
     public bool AutoLauncherUpdates { get; init; }
     public bool UiSounds { get; init; }=true;
     public int UiSoundVolume { get; init; }=InterfaceAudioPcm.DefaultVolume;
@@ -70,7 +71,8 @@ public sealed record LauncherConfig
     public ResolvedFiles? Files { get; init; }
 }
 public sealed record PrincipalCharacter(string Account,string Slot,int Index,string Name,byte Archetype,
-    Dictionary<string,int>? Links=null,Dictionary<string,uint>? MinSeconds=null);
+    Dictionary<string,int>? Links=null,Dictionary<string,uint>? MinSeconds=null,PrincipalStatEdit? StatEdit=null);
+public sealed record PrincipalStatEdit(string Slot,int Index,uint Seconds,string Before,string After);
 public sealed record ResolvedFiles(string? EldenRingExe, string? ModEngine2Exe, string? OriginalToml,
     string? CoopDll, string? CoopIni, string[] ReforgedDlls, string? ReforgedRegulation, string? VoiceAssets,
     string? VoiceRegulation, string? PatchedRegulation, string? PatchMetaFile, string? FpsDll=null, string? QuestDll=null);

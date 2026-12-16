@@ -7,11 +7,6 @@ namespace EldenRingLauncher;
 internal static partial class CharacterSaveStore {
     private const int StatSaveStart=0x300,StatSaveBlock=0x280010,StatSaveSummary=0x19003A0;
     private static uint StatU32(ReadOnlySpan<byte> b,int at)=>BinaryPrimitives.ReadUInt32LittleEndian(b[at..]);
-    private static uint StatHash(ReadOnlySpan<byte> input) {
-        uint lo=1,hi=0;
-        foreach(byte b in input){lo+=b;hi+=lo;}
-        return unchecked(((lo%65521)|((hi%65521)<<16))*2);
-    }
     private static ulong StatU64(ReadOnlySpan<byte> b,int at)=>BinaryPrimitives.ReadUInt64LittleEndian(b[at..]);
     private static (int Stats,int Hash) StatOffsets(ReadOnlySpan<byte> body,ulong account) {
         uint version=StatU32(body,0);
@@ -43,14 +38,14 @@ internal static partial class CharacterSaveStore {
         p+=0x10+8+0x20+0x32;
         var data=body.Slice(pgd,0x1B0);
         Span<byte> klass=stackalloc byte[4];klass.Clear();klass[0]=data[0xB7];
-        if(StatU32(body,p)!=StatHash(data.Slice(0x60,4))||
-           StatU32(body,p+4)!=StatHash(data.Slice(0x34,36))||
-           StatU32(body,p+8)!=StatHash(klass)||
-           StatU32(body,p+0xC)!=StatHash(data.Slice(0xB8,1))||
-           StatU32(body,p+0x14)!=StatHash(data.Slice(0x64,4))||
-           StatU32(body,p+0x18)!=StatHash(data.Slice(0x68,4)))
+        if(StatU32(body,p)!=CharacterStatIntegrity.ValueHash(data.Slice(0x60,4))||
+           StatU32(body,p+4)!=CharacterStatIntegrity.AttributeHash(data)||
+           StatU32(body,p+8)!=CharacterStatIntegrity.ValueHash(klass)||
+           StatU32(body,p+0xC)!=CharacterStatIntegrity.ValueHash(data.Slice(0xB8,1))||
+           StatU32(body,p+0x14)!=CharacterStatIntegrity.ValueHash(data.Slice(0x64,4))||
+           StatU32(body,p+0x18)!=CharacterStatIntegrity.ValueHash(data.Slice(0x68,4)))
             throw new IOException("Внутренние контрольные суммы параметров персонажа не совпали.");
-        return(pgd+0x34,p+4);
+        return(pgd+CharacterStatIntegrity.AttributeOffset,p+4);
     }
     private static (int Stats,int Hash,int Slot) VerifiedStatOffsets(byte[] data,string account,int index) {
         if(index is <1 or >10||data.Length!=0x1BA03D0||!CharacterSaveStore.Account(account)||
@@ -76,7 +71,8 @@ internal static partial class CharacterSaveStore {
         _=VerifiedStatOffsets(bytes,account,hero.Slot);
         return Convert.ToHexString(SHA256.HashData(bytes));
     }
-    internal static string SaveStats(string account,string slot,int index,string token,int[] desired,CancellationToken ct,
+    internal sealed record StatSaveResult(string Message,string? Before=null,string? After=null);
+    internal static StatSaveResult SaveStats(string account,string slot,int index,string token,int[] desired,CancellationToken ct,
         string? root=null,string? backups=null,Action? closed=null) {
         (closed??=Closed)();
         string path=StatEditFile(account,slot,root);
@@ -92,11 +88,12 @@ internal static partial class CharacterSaveStore {
             throw new IOException("Нарушена сумма характеристик или минимум класса.");
         if(!desired.Take(3).SequenceEqual(previous.Values.Take(3)))
             throw new IOException("Жизненная сила, Интеллект и Стойкость не записываются: не подтверждён перерасчёт производных HP/FP/выносливости.");
-        if(desired.SequenceEqual(previous.Values))return "Характеристики не изменились.";
+        if(desired.SequenceEqual(previous.Values))return new("Характеристики не изменились.");
         var (stats,hash,start)=VerifiedStatOffsets(bytes,account,index);
+        string previousSlotDigest=Convert.ToHexString(bytes.AsSpan(start,16));
         var snapshot=Snapshot(account,backups??BackupRoot,"stats-1to1",new[]{path,path+".bak"},ct,(path,digest));
         for(int i=0;i<8;i++)BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(stats+4*i),(uint)desired[i]);
-        BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(hash),StatHash(bytes.AsSpan(stats,36)));
+        BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(hash),CharacterStatIntegrity.AttributeHash(bytes.AsSpan(stats-CharacterStatIntegrity.AttributeOffset,0x60)));
         MD5.HashData(bytes.AsSpan(start+16,StatSaveBlock-16),bytes.AsSpan(start,16));
         string staged=path+".elden-stats-"+Guid.NewGuid().ToString("N");Disk.Check(staged);
         try {
@@ -110,7 +107,8 @@ internal static partial class CharacterSaveStore {
             closed();ct.ThrowIfCancellationRequested();Disk.Check(path);
             if(!ConflictValidator.Match(digest,ConflictValidator.Hash(path,ct)))throw new IOException("Сейв изменился после резервирования.");
             File.Replace(staged,path,null);
-            return "Характеристики записаны 1 к 1. Резервная копия: "+Path.GetFileName(snapshot)+".";
+            return new("Характеристики записаны 1 к 1. Резервная копия: "+Path.GetFileName(snapshot)+".",
+                previousSlotDigest,Convert.ToHexString(bytes.AsSpan(start,16)));
         }finally{if(File.Exists(staged))File.Delete(staged);}
     }
 }

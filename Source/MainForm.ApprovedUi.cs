@@ -8,7 +8,7 @@ internal sealed partial class MainForm {
     private static readonly string[] ApprovedCommands=[
         "components-status","components-install","components-cancel",
         "init","play","stop","mod","build","source","transport","solo","overlay","net-create","net-join","net-leave",
-        "net-nickname","net-copy","lan-auto","lan-role","lan-ip","sync","diagnostics","confirm-coop-world","character-slots","character-stats","stat.apply","quest-catalog","quest-progress","main-hero","save-sync","mod-folder","fps-preset","ui-tap","ui-hover","ui-tab","ui-modal","ui-startup","ui-volume","ui-sound-pack","ui-preview","panel-opacity","wallpaper-opacity","theme","theme-photo","theme-photo-clear","desktop-shortcut","start-shortcut","taskbar-pin",
+        "net-nickname","net-copy","lan-auto","lan-role","lan-ip","sync","diagnostics","confirm-coop-world","quest-share","character-slots","character-stats","stat.apply","quest-catalog","quest-progress","main-hero","save-sync","mod-folder","fps-preset","ui-tap","ui-hover","ui-tab","ui-modal","ui-startup","ui-volume","ui-sound-pack","ui-preview","panel-opacity","wallpaper-opacity","theme","theme-photo","theme-photo-clear","desktop-shortcut","start-shortcut","taskbar-pin",
         "voice-edition","minimize","maximize","window-drag","close","paths","pick-path","open-path","browse-path","set-path","choose-path","scan-mods","scan-cancel",
         "lan-copy","lan-invite","net-check","ui-pref","coop-password","save-delete-character","hero.transfer","save-transfer","save-history","save-restore","confirm-answer","notice-copy","adapt","tray-start","update-local","update-github","update-auto","update-full"
     ];
@@ -158,7 +158,7 @@ internal sealed partial class MainForm {
             source=config.ErrCoopSource switch{ErrCoopSource.InsideReforged=>"err",ErrCoopSource.External=>"ext",_=>"auto"},
             running=knownGameRunning,busy,maximized=WindowState==FormWindowState.Maximized,transport=actual??webTransport??"tier",
             network=d.Network.Tone switch{CardNetworkTone.Connected=>"ready",CardNetworkTone.Waiting=>"search",CardNetworkTone.Missing=>"missing",_=>"idle"},
-            launchSteps=lastTrace?.Steps?.Read().Select(row=>new{label=row.Label,state=row.State}).ToArray(),
+            questShareConsent,launchSteps=lastTrace?.Steps?.Read().Select(row=>new{label=row.Label,state=row.State}).ToArray(),
             canConfirmCoopWorld=lastTrace?.Steps?.CanConfirm==true&&knownGameRunning,
             status=statusText,netStatus=d.Network.Text,netDetail=net.WebStatus,
             compatibility=net.WebCompatibility,coopStatus=net.WebCoopStatus,moon=config.AshTheme,hints=config.WebHints,compact=config.WebCompact,
@@ -169,9 +169,9 @@ internal sealed partial class MainForm {
             nickname=net.WebNickname,roomLink=net.WebRoomLink,
             lanDiscoveryEnabled=config.LanDiscoveryEnabled,lanHosting=config.LanHosting,lanDirectPeer=config.LanDirectPeer,
             hero=webHero,characterSlots=webSlots,activeCharacterSlot,saveSync=config.SyncModSaves,
-            widgetCaps=new{fps=true,ping=true,quests=false},
+            widgetCaps=new{fps=true,ping=true,quests=true},
             overlay=config.OverlayEnabled,overlayKey=config.OverlayUseInsert?"Insert":"Shift + F2",
-            overlayRight=config.OverlayRight,overlayOpacity=config.OverlayOpacity,assetCapability="local",
+            overlayRight=config.OverlayRight,overlayOpacity=config.OverlayOpacity,overlayQuests=config.OverlayQuests,assetCapability="local",
             theme=ThemeMode,themeState=currentScene,themePhotoUri,startupAnimation=config.StartupAnimation,
             panelOpacity=AppearancePolicy.PanelOpacity(config.PanelOpacity),wallpaperOpacity=AppearancePolicy.WallpaperOpacity(config.WallpaperOpacity),
             uiSounds=config.UiSounds,uiSoundVolume=InterfaceAudioPcm.Volume(config.UiSoundVolume),uiSoundPack=InterfaceAudio.NormalizePack(config.UiSoundPack),
@@ -228,6 +228,7 @@ internal sealed partial class MainForm {
             if(action is "maximize"){ToggleWindowMaximize();PublishWeb(force:true);return;}
             if(action is "window-drag"){if(webReady)DragWindowFromWeb(config.WebCompact||a=="showcase");return;}
             if(action is "close"){Close();return;}
+            if(action=="quest-share"){if(Boolean("value",out bool questShare))SetQuestShare(questShare);return;}
             if(action is "confirm-coop-world"){
                 if(lastTrace?.Steps?.CanConfirm==true&&GameLauncher.GameRunning())lastTrace.MarkStep(4);
                 return;
@@ -410,11 +411,14 @@ internal sealed partial class MainForm {
         if(!CharacterSaveStore.Slots.Contains(slot,StringComparer.Ordinal))return;
         var id=WebAccount();
         var path=CharacterSaveStore.Inventory(id).Single(x=>x.Slot==slot).Path;
-        var quests=await Task.Run(()=>{
-            try{return CharacterQuestProgress.Read(path,index,slot);}
-            catch(Exception e) when(ContentScan.Recoverable(e)){return CharacterQuestProgress.Reference();}
+        var report=await Task.Run(()=>{
+            try{return CharacterQuestProgress.Inspect(path,index,slot);}
+            catch(Exception e) when(ContentScan.Recoverable(e)){
+                return new CharacterQuestProgress.ReadResult(CharacterQuestProgress.Reference(),"unverified-layout",
+                    "Нет подтверждённых флагов прогресса. Ниже справочник, а не прогресс героя.");
+            }
         },lifetime.Token);
-        if(!closing)approvedWeb?.Publish("quest-progress",new{slot,index,quests});
+        if(!closing)approvedWeb?.Publish("quest-progress",new{slot,index,quests=report.Quests,evidence=report.Evidence,reason=report.Reason});
     }
     private async Task ShowWebCharacterStats(string slot,int index) {
         if(!CharacterSaveStore.Slots.Contains(slot,StringComparer.Ordinal))return;
@@ -448,7 +452,36 @@ internal sealed partial class MainForm {
             throw new IOException("Сначала обновите характеристики выбранного героя.");
         webStatEdit=null;
         await Exclusive("Сохраняю характеристики и создаю бэкап…",async ct=>{
-            string result=await Task.Run(()=>CharacterSaveStore.SaveStats(id,slot,index,token,desired,ct),ct);
+            var preferred=config.SyncModSaves?config.MainHero:null;
+            var saved=await Task.Run(()=>{
+                string? before=null,path=null;
+                CharacterSaveFormat.Entry? entry=null;
+                if(preferred is not null&&preferred.Account==id&&PrincipalSaveSync.Supports(slot)&&
+                    (preferred.Slot==slot?preferred.Index:preferred.Links?.GetValueOrDefault(slot))==index){
+                    try{
+                        path=CharacterSaveStore.Inventory(id).Single(x=>x.Slot==slot).Path;
+                        var rows=CharacterSaveFormat.Read(path,verifyActive:true);
+                        var selected=rows[index-1];
+                        var details=CharacterStatPreview.Read(path,index);
+                        if(selected.Active&&CharacterProvenance.IsMain(preferred,id,slot,details,rows)) {
+                            entry=selected;before=CharacterProvenance.VerifiedDigest(path,index);
+                        }
+                    }catch(Exception e) when(ContentScan.Recoverable(e)){}
+                }
+                var result=CharacterSaveStore.SaveStats(id,slot,index,token,desired,ct);
+                if(entry is not null&&before==result.Before&&result.Before is {} original&&result.After is {} after) {
+                    var marked=PrincipalSaveSync.MarkStatEdit(preferred!,id,slot,index,entry.Seconds,original,after);
+                    return (Message:result.Message,Hero:marked==preferred?null:marked);
+                }
+                return (Message:result.Message,Hero:(PrincipalCharacter?)null);
+            },ct);
+            string result=saved.Message;
+            if(!closing&&saved.Hero is {} updated&&config.SyncModSaves&&config.MainHero==preferred) {
+                try{
+                    var next=config with{MainHero=updated};ConfigStore.Save(next);config=next;
+                    result+=" Правка ГГ подхватится в связанном режиме, если его сейв не менялся.";
+                }catch(Exception e) when(ContentScan.Recoverable(e)){result+=" Метку синхронизации сохранить не удалось.";}
+            }
             approvedWeb?.Publish("toast",result);
             PlayInterfaceSound(InterfaceCue.Confirm);
             await LoadWebCharacters();
@@ -459,6 +492,8 @@ internal sealed partial class MainForm {
         var next=config;
         if(key=="enabled"&&message.TryGetProperty("value",out var a)&&a.ValueKind is JsonValueKind.True or JsonValueKind.False)
             next=next with{OverlayEnabled=a.GetBoolean()};
+        if(key=="quests"&&message.TryGetProperty("value",out var q)&&q.ValueKind is JsonValueKind.True or JsonValueKind.False)
+            next=next with{OverlayQuests=q.GetBoolean()};
         if(key=="right"&&message.TryGetProperty("value",out var b)&&b.ValueKind is JsonValueKind.True or JsonValueKind.False)
             next=next with{OverlayRight=b.GetBoolean()};
         if(key=="key"&&text is "Shift + F2" or "Insert")next=next with{OverlayUseInsert=text=="Insert"};

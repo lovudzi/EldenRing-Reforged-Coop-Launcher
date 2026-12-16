@@ -9,20 +9,37 @@ namespace EldenRingLauncher;
 internal static class CharacterQuestProgress {
     internal const string RulesResource="EldenRingLauncher.QuestLog.EventRules";
     internal const int FlagBytes=0x1BF99F;
-    internal sealed record Stage(string Title,string Details,string State);
+    internal sealed record Stage(string Title,string Details,string State,int Id=0);
     internal sealed record Quest(string Title,string State,Stage[] Stages);
     private sealed record Source(IReadOnlyDictionary<int,(int Byte,byte Mask)> Flags,IReadOnlyDictionary<int,string[]> Conditions);
     private static readonly Lazy<Source> RuleSource=new(LoadRules);
 
+    internal sealed record ReadResult(Quest[] Quests,string Evidence,string? Reason);
     internal static Quest[] Reference()=>Render(null);
-    internal static Quest[] Read(string path,int index,string mode) {
-        if(mode is "err" or "errcoop" or "errlocal")return Reference();
-        if(mode is not ("sl2" or "co2" or "voice"))throw new IOException("Режим прогресса квестов не поддерживается.");
+    internal static Quest[] Read(string path,int index,string mode)=>Inspect(path,index,mode).Quests;
+    internal static ReadResult Inspect(string path,int index,string mode) {
+        bool reforged=mode is "err" or "errcoop" or "errlocal";
+        if(!reforged&&mode is not ("sl2" or "co2" or "voice"))
+            throw new IOException("Режим прогресса квестов не поддерживается.");
+        try {return InspectCore(path,index,reforged);}
+        catch(Exception e) when(reforged&&(ContentScan.Recoverable(e)||e is OverflowException)){
+            return new(Reference(),"unverified-layout",
+                "Структура флагов в этом сохранении Reforged не подтверждена. Ниже справочник, а не прогресс героя.");
+        }
+    }
+
+    private static ReadResult InspectCore(string path,int index,bool reforged) {
         if(index is <1 or >10)throw new IOException("Недопустимый номер ячейки персонажа.");
         Disk.Check(path);
         using var file=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read);
-        var summary=CharacterSaveFormat.Read(path)[index-1];
-        if(!summary.Active)throw new IOException("Ячейка персонажа пуста.");
+        return InspectFile(file,CharacterSaveFormat.Read(file)[index-1],reforged);
+    }
+
+    // Same checksummed snapshot, and no second file open while the game writes.
+    internal static Quest[] Read(FileStream file,CharacterSaveFormat.Entry summary)=>InspectFile(file,summary,false).Quests;
+    private static ReadResult InspectFile(FileStream file,CharacterSaveFormat.Entry summary,bool reforged) {
+        int index=summary.Index;
+        if(!summary.Active || index is <1 or >10)throw new IOException("Ячейка персонажа пуста.");
         byte[] entry=new byte[0x280010];
         file.Position=0x300+(index-1)*entry.Length;
         file.ReadExactly(entry);
@@ -36,7 +53,12 @@ internal static class CharacterQuestProgress {
         if(U32(values,0x60)!=summary.Level||U16(values,0xB4)!=0||Encoding.Unicode.GetString(values.Slice(0x94,nameLen))!=summary.Name)
             throw new IOException("Данные ячейки не совпали со сводкой персонажа.");
         int eventFlags=LocateFlagBlock(body);
-        return Render(body.Slice(eventFlags,FlagBytes).ToArray());
+        // A valid BND4 slot and corroborated block location prove only the layout.
+        // Reforged can reuse or repurpose vanilla IDs; evaluate no vanilla
+        // predicates without a verified mapping for the producing ERR build.
+        if(reforged)return new(Reference(),"unverified-reforged-rules",
+            "Блок флагов найден, но значения квестовых флагов этой сборки Reforged не подтверждены. Ниже справочник, а не прогресс героя.");
+        return new(Render(body.Slice(eventFlags,FlagBytes).ToArray()),"vanilla-rules",null);
     }
 
     private static string Status(bool? value)=>value switch { true=>"confirmed",false=>"not-confirmed",_=>"unknown" };
@@ -45,7 +67,7 @@ internal static class CharacterQuestProgress {
         bool? Evaluate(int id)=>rules!=null&&rules.Conditions.TryGetValue(id,out var tokens)?EvaluateCondition(tokens,rules.Flags,flags!):null;
         return QuestLogReference.Read().Select(q=>{
             bool? visible=Evaluate(q.Id);
-            var stages=q.Stages.Select(s=>new Stage(s.Title,s.Details,Status(visible is false?null:Evaluate(s.Id)))).ToArray();
+            var stages=q.Stages.Select(s=>new Stage(s.Title,s.Details,Status(visible is false?null:Evaluate(s.Id)),s.Id)).ToArray();
             return new Quest(q.Title,Status(visible??(stages.Any(s=>s.State=="confirmed")?true:null)),stages);
         }).ToArray();
     }

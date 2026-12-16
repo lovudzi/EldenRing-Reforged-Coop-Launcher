@@ -3,7 +3,7 @@ using System.Globalization;
 using System.Net;
 namespace EldenRingLauncher;
 
-internal sealed class EasyTierPanel : Panel {
+internal sealed partial class EasyTierPanel : Panel {
     private readonly TierWorker session=new();
     private readonly RoomChat traffic;
     private readonly CancellationToken ct;
@@ -92,9 +92,16 @@ internal sealed class EasyTierPanel : Panel {
         ct=token;config=cfg;Dock=DockStyle.Fill;
         traffic=new((adapter,peer,message)=>{
             int active=System.Threading.Volatile.Read(ref generation);
+            if(message.Type is QuestShareWire.Request or QuestShareWire.Reply&&
+                !AllowIncomingQuestPacket(active,peer,message.Type))return;
             try {BeginInvoke((Action)(()=>{
                 if(finished||generation!=active||!adapter.Equals(session.Adapter,StringComparison.OrdinalIgnoreCase)||!chatReady||!view.Peers.Any(x=>x.Ip.Equals(peer.Ip)))return;
                 if(message.Type is 6 or 7){HandleRuleMessage(peer,message);return;}
+                if(message.Type is QuestShareWire.Request or QuestShareWire.Reply) {
+                    if(questPeer is {} fence&&QuestBindingAlive(fence)&&fence.Peer.Ip.Equals(peer.Ip)&&fence.Peer.Nick==peer.Nick)
+                        QuestPacketReceived?.Invoke(fence,message);
+                    return;
+                }
                 if(message.Type==2){
                     latestPassword=message.Text;passwordSender=peer;
                     string result="пароль получен; сравнение недоступно";
@@ -341,6 +348,7 @@ internal sealed class EasyTierPanel : Panel {
             bool bound=raw.Local is IPAddress ip&&RoomChat.OnTunnel(ip,session.Adapter);
             connection.Update(bound?raw:RoomSnapshot.Offline);
             chatReady=traffic.Update(active,bound?raw:RoomSnapshot.Offline,session.Adapter);
+            RevokeMissingQuestPeer();
             RequestRules();
             DrawPlayers();
             status.Text=RoomConnection.Status(view,connection.Refreshing,isHost,chatReady,
@@ -353,7 +361,7 @@ internal sealed class EasyTierPanel : Panel {
             }
             ContinueChecks();ShowCompatibility();UpdateHud();UpdateFriends();Sync();
         }catch(OperationCanceledException){}catch(Exception e) {
-            if(!finished&&generation==revision){connection.Reset();chatReady=false;traffic.Close();DrawPlayers();UpdateHud();UpdateFriends();Sync();status.Text="EasyTier Game: "+e.Message;}
+            if(!finished&&generation==revision){connection.Reset();chatReady=false;RevokeMissingQuestPeer();traffic.Close();DrawPlayers();UpdateHud();UpdateFriends();Sync();status.Text="EasyTier Game: "+e.Message;}
         }finally{checking=false;}
     }
     private void RequestRules() {

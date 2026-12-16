@@ -152,23 +152,23 @@ internal static partial class CharacterSaveStore {
     internal sealed record HeroTransferResult(string Message,string Digest,int DestinationIndex);
     internal static HeroTransferResult TransferHero(string account,string sourceSlot,string targetSlot,CharacterSaveFormat.Entry hero,
         int destinationIndex,CancellationToken ct,string? root=null,string? backups=null,Action? closed=null) =>
-        TransferCore(account,sourceSlot,targetSlot,hero,destinationIndex,ct,root,backups,closed,null,null,null);
+        TransferCore(account,sourceSlot,targetSlot,hero,destinationIndex,ct,root,backups,closed,null,null,null,null);
 
     internal static HeroTransferResult SyncLinkedHero(string account,string sourceSlot,string targetSlot,
         CharacterSaveFormat.Entry sourceHero,CharacterSaveFormat.Entry destinationHero,string sourceDigest,string destinationDigest,
-        CancellationToken ct,string? root=null,string? backups=null,Action? closed=null) {
+        CancellationToken ct,string? root=null,string? backups=null,Action? closed=null,PrincipalStatEdit? edit=null) {
         if(sourceSlot is not ("co2" or "voice")||targetSlot is not ("co2" or "voice")||sourceSlot==targetSlot||
             !destinationHero.Active||destinationHero.Index is <1 or >10||
             sourceDigest?.Length!=32||destinationDigest?.Length!=32||
             !sourceDigest.All(char.IsAsciiHexDigit)||!destinationDigest.All(char.IsAsciiHexDigit))
             throw new IOException("Автосинхронизация требует подтверждённую связь двух обычных модовых ячеек.");
         return TransferCore(account,sourceSlot,targetSlot,sourceHero,destinationHero.Index,ct,root,backups,closed,
-            destinationHero,sourceDigest,destinationDigest);
+            destinationHero,sourceDigest,destinationDigest,edit);
     }
 
     private static HeroTransferResult TransferCore(string account,string sourceSlot,string targetSlot,CharacterSaveFormat.Entry hero,
         int destinationIndex,CancellationToken ct,string? root,string? backups,Action? closed,
-        CharacterSaveFormat.Entry? expectedDestination,string? sourceDigest,string? destinationDigest) {
+        CharacterSaveFormat.Entry? expectedDestination,string? sourceDigest,string? destinationDigest,PrincipalStatEdit? edit) {
         (closed??=Closed)();
         if(!CanTransferHero(sourceSlot,targetSlot))throw new IOException(
             "Перенос одного героя доступен из Steam, обычного коопа или озвучки в обычный кооп или озвучку. ERR и запись в Steam не поддерживаются.");
@@ -192,7 +192,9 @@ internal static partial class CharacterSaveStore {
         var sourceStats=CharacterStatPreview.Read(source,hero.Index);
         if(expectedDestination is not null) {
             var targetStats=CharacterStatPreview.Read(target,destinationIndex);
-            if(hero.Name!=existing.Name||sourceStats.Archetype!=targetStats.Archetype||hero.Seconds<=existing.Seconds||
+            bool edited=sourceDigest is not null&&destinationDigest is not null&&PrincipalSaveSync.MatchesEdit(edit,
+                sourceSlot,hero.Index,hero.Seconds,sourceDigest,existing.Seconds,destinationDigest);
+            if(hero.Name!=existing.Name||sourceStats.Archetype!=targetStats.Archetype||(hero.Seconds<=existing.Seconds&&!edited)||
                 beforeSource.Count(x=>x.Active&&x.Name==hero.Name)!=1||beforeTarget.Count(x=>x.Active&&x.Name==hero.Name)!=1)
                 throw new IOException("Не подтверждены уникальное имя, класс и более свежий прогресс связанного героя.");
         }

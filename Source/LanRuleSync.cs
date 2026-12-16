@@ -54,8 +54,8 @@ internal static class LanRuleSync {
             await stream.FlushAsync(ct).ConfigureAwait(false);
         }finally{CryptographicOperations.ZeroMemory(key);}
     }
-    internal static async Task<byte[]> Guest(Stream stream,byte[] invite,CancellationToken ct) {
-        if(invite.Length!=KeySize)throw new IOException("LAN: некорректный ключ приглашения.");
+    internal static async Task<byte[]> Guest(Stream stream,byte[] invite,CancellationToken ct,int limit=MaxPayload) {
+        if(limit is <1 or >MaxPayload||invite.Length!=KeySize)throw new IOException("LAN: некорректный ключ приглашения.");
         byte[] server=new byte[ChallengeSize],client=RandomNumberGenerator.GetBytes(ChallengeSize);
         await stream.ReadExactlyAsync(server,ct).ConfigureAwait(false);
         byte[] proof=Derive(invite,server,client,1);
@@ -67,7 +67,7 @@ internal static class LanRuleSync {
         byte[] hdr=new byte[4+NonceSize+TagSize];
         await stream.ReadExactlyAsync(hdr,ct).ConfigureAwait(false);
         int size=BinaryPrimitives.ReadInt32BigEndian(hdr);
-        if(size is <1 or >MaxPayload)throw new IOException("LAN: недопустимый размер правил.");
+        if(size<1||size>limit)throw new IOException("LAN: недопустимый размер правил.");
         byte[] cipher=new byte[size],plain=new byte[size],key=Derive(invite,server,client,2);
         try {
             await stream.ReadExactlyAsync(cipher,ct).ConfigureAwait(false);

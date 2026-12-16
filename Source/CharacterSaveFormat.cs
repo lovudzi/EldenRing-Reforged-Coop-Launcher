@@ -16,6 +16,10 @@ internal static class CharacterSaveFormat {
     internal static Entry[] Read(string path,bool verifyActive=false) {
         Disk.Check(path);
         using var file=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read);
+        return Read(file,verifyActive);
+    }
+    internal static Entry[] Read(FileStream file,bool verifyActive=false) {
+        file.Position=0;
         Span<byte> header=stackalloc byte[0x1C0];
         if(file.Length!=SummaryOffset+SummarySize+RegulationSize)throw new IOException("Неизвестный размер сохранения Elden Ring для ПК.");
         file.ReadExactly(header);

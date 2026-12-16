@@ -16,6 +16,7 @@ internal sealed class LaunchSteps {
         }
     }
     internal void End(){lock(gate)live=false;}
+    internal bool WorldConfirmed {get{lock(gate)return live&&Coop&&count==4;}}
     internal bool CanConfirm {get{lock(gate)return live&&Coop&&count==3;}}
     internal readonly record struct Row(string Label,string State);
     internal Row[] Read() {

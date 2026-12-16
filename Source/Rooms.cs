@@ -103,6 +103,7 @@ internal sealed class ChatCodec : IDisposable {
         1 or 2=>TextOk(value),
         3=>CoopSessionProof.Valid(value),
         4 or 5=>TextOk(value)&&CoopPreflight.Parse(type,value)!=null,
+        QuestShareWire.Request or QuestShareWire.Reply=>QuestShareWire.ValidText(type,value),
         _=>false
     };
     internal byte[] Encode(byte type,string value,IPAddress sender,DateTimeOffset now) {

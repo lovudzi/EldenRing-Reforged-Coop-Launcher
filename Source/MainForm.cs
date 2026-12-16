@@ -49,6 +49,7 @@ internal sealed partial class MainForm : FramelessForm
         net=new EasyTierPanel(lifetime.Token,CurrentRoomConfig){Visible=false};
         Controls.Add(net); _=net.Handle;
         net.Changed+=RefreshSummary;
+        InitQuestShare();
         lanPoll.Tick+=(_,_)=>UpdateAutoLan();
         gameInputPoll.Tick+=(_,_)=>{
             if(closing||!Visible||Form.ActiveForm!=this)return;
@@ -113,7 +114,7 @@ internal sealed partial class MainForm : FramelessForm
             if(busy&&(config.Enabled.HasFlag(Mods.Reforged)||GameLauncher.GameRunning())&&e.CloseReason==CloseReason.UserClosing){
                 e.Cancel=true;SetStatus("Дождитесь выхода из игры, чтобы завершить сеанс.",false);return;
             }
-            closing=true;watcher.Stop();gameInputPoll.Stop();lanPoll.Stop();DropLanGuard();lanDiscovery?.Dispose();lanDiscovery=null;
+            closing=true;EndOverlayQuestShare(dispose:true);watcher.Stop();gameInputPoll.Stop();lanPoll.Stop();DropLanGuard();lanDiscovery?.Dispose();lanDiscovery=null;
             clock.Sample(GameLauncher.GameRunning());clock.Save();
             lifetime.Cancel();validating?.Cancel();net.StopOnClose();
         };
@@ -456,7 +457,7 @@ internal sealed partial class MainForm : FramelessForm
             if(lanGuard?.Matches(local,remote)==true) {RequestLanRules();return;}
             DropLanGuard();
             lanGuard=new LanCoopProof(local,remote,()=>lanProofConfig,LanStage.InterfaceIndex(local),
-                (source,stream,token)=>HostLanRules(local,source,stream,token));
+                (source,stream,token)=>HostLanRules(local,source,stream,token)){ShareQuests=ServeLanQuests};
             if(Environment.ProcessPath is string exe) {
                 var rules=new List<(int,int)>{(6,LanCoopProof.Port)};
                 rules.AddRange(lanDiscovery!.LocalEndpoints().Where(x=>x.Address.Equals(local)).Select(x=>(17,x.Port)));
@@ -694,7 +695,9 @@ internal sealed partial class MainForm : FramelessForm
                 SetStatus(ready.DirectStockMe3!=null?"Запуск: проверяю прямой профиль в комплектном ME3 Reforged…":
                     GameLauncher.CommandLine(GameLauncher.StartInfo(ready)),false);
                 overlay.Begin(OverlayFpsCap(ready.Plan),snapshot.ExperimentalLan,snapshot.LanPeer,
-                    ready.Plan.Coop is null?null:net.OverlayLatency);
+                    ready.Plan.Coop is null?null:net.OverlayLatency, OverlayQuestSampling.SelectSource(ready),
+                    RemoteOverlayQuests);
+                BeginOverlayQuestShare(ready.Plan.Config.ExperimentalLan,ready.Plan.Coop is not null);
                 await Task.Run(()=>GameLauncher.Launch(ready,trace,ct,()=>ShowGameStarted(trace,ready.Plan.Game,snapshot.ExperimentalLan),reason=>{
                     if(!closing&&IsHandleCreated)BeginInvoke((Action)(()=>{if(!closing)SetStatus(reason,true);}));
                 },async proof=>{
@@ -709,6 +712,7 @@ internal sealed partial class MainForm : FramelessForm
                         try{
                             if(closing)throw new OperationCanceledException(ct);
                             if(ready.Plan.Config.Enabled.HasFlag(Mods.Reforged))net.RequireCoopProof(proof);
+                            verifiedQuestPeer=net.ConfirmQuestPeer(proof);
                             net.PublishCompatibility(proof);done.TrySetResult();
                         }catch(Exception ex){if(!closing)net.SetCoopStatus(ex.Message,true);done.TrySetException(ex);}
                     }));
@@ -728,6 +732,7 @@ internal sealed partial class MainForm : FramelessForm
                 }
             } finally {
                 trace.Steps?.End();
+                if(!closing)EndOverlayQuestShare();
                 launchSelection=null;
                 if(!closing){overlay.End();UpdateAutoLan();RefreshSummary();_=LoadWebCharacters();}
                 if(!closing) {

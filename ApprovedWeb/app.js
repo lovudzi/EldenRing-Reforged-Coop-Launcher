@@ -383,6 +383,8 @@ function homeQuestLine(h){
  if(!h?.name||h.name==='Герой не выбран')return '';
  const p=S.homeQuestProgress, slot=activeSaveSlot()?.slot;
  if(p?.slot===slot&&Number(p?.index)===indexForHost(Number(h.index))){
+   if(typeof p.reason==='string'&&p.reason&&p.evidence!=='confirmed')
+     return '<div class="muted small ch-home-quest">'+e(p.reason)+'</div>';
    const confirmed=confirmedQuestStages(p);
    if(confirmed.length){
      const latest=confirmed.at(-1);
@@ -489,10 +491,14 @@ function overlayBox(){
 }
 function settingRow(label,description,control){return '<div class="row between" style="padding:8px 0"><div class="fill"><h3>'+e(label)+'</h3><p class="muted small">'+e(description)+'</p></div>'+control+'</div>'}
 function viewScreen(){
- const w={fps:['FPS и время кадра','Частота кадров и время между ними'],ping:['Пинг','Задержка до участника комнаты'],quests:['Мои квесты и квесты друга','Только подтверждённые записи журнала']};
+ const w={fps:['FPS и время кадра','Частота кадров и время между ними'],ping:['Пинг','Задержка до участника комнаты']};
  return pageHead('ОТОБРАЖЕНИЕ','Экран и оверлей','Только нужные индикаторы. Без чата и голоса.',badge('БЕЗ РАМОК'))+
  '<div class="grid cols-2"><section class="panel"><div class="panel-head"><h2>В игре</h2>'+toggle('Внутриигровой оверлей',S.overlay,'overlay-enabled','','Включить оверлей',locked())+'</div>'+
  Object.entries(w).map(([k,[label,desc]])=>settingRow(label,desc,badge(S.widgetCaps?.[k]===true?'Доступно':'Нет данных',S.widgetCaps?.[k]===true?'ok':''))).join('')+
+ settingRow('Квесты в оверлее','Только подтверждённые этапы сохранения; чтение идёт при открытой панели.',
+ toggle('Квесты в оверлее',S.overlayQuests!==false,'overlay-quests','','Показывать подтверждённые этапы',locked()))+
+ settingRow('Делиться этапами квестов','Только ID подтверждённых этапов, один проверенный друг, только в этой игре. Оба должны включить обмен, открыть оверлей и подтвердить, что друг уже в мире.',
+ toggle('Делиться этапами квестов',S.questShareConsent===true,'quest-share','','Обмен этапами на один запуск',S.questShareConsent!==true&&(!S.overlay||S.overlayQuests===false||!S.mods.coop)))+
  '<div class="divider"></div><div class="grid cols-2"><label class="field"><span class="field-label">Угол экрана</span><select data-input="corner" '+(locked()?'disabled':'')+'><option value="right"'+(S.corner==='right'?' selected':'')+'>Верхний правый</option><option value="left"'+(S.corner==='left'?' selected':'')+'>Верхний левый</option></select></label>'+
  '<label class="field"><span class="field-label">Горячая клавиша</span><select data-input="overlay-key" '+(locked()?'disabled':'')+'><option'+(S.key==='Shift + F2'?' selected':'')+'>Shift + F2</option><option'+(S.key==='Insert'?' selected':'')+'>Insert</option></select></label></div>'+
  '<label class="field" style="margin-top:13px"><span id="opacity-label" class="field-label">Непрозрачность '+S.opacity+'%</span><input type="range" min="35" max="100" step="1" value="'+S.opacity+'" data-input="opacity" '+(locked()?'disabled':'')+'></label></section>'+
@@ -569,7 +575,7 @@ function viewCharacter(){
          stages.map(st=>'<div><h3>'+e(st.title)+'</h3>'+badge(st.state==='confirmed'?'Подтверждено':'Не подтверждено',st.state==='confirmed'?'ok':'')+
            '<p class="muted small">'+e(st.details)+'</p></div>').join('')+'</details>';
      }).join('')+'</div>':
-     notice('Нет подтверждённых флагов прогресса. Ниже справочник, а не прогресс героя.')+
+     notice(matching&&typeof p.reason==='string'&&p.reason?p.reason:'Нет подтверждённых флагов прогресса. Ниже справочник, а не прогресс героя.')+
      '<div class="ch-quest-list">'+quests.map(q=>'<details class="ch-quest"><summary>'+e(q.title)+'</summary>'+((Array.isArray(q.stages)?q.stages:[]).map(st=>'<div><h3>'+e(st.title)+'</h3><p class="muted small">'+e(st.details)+'</p></div>').join(''))+'</details>').join('')+'</div>')+'</section>';
  }
  if(S.charView===2){
@@ -872,6 +878,7 @@ function handle(action,arg=''){
    window.WallpaperGallery.next(currentPhase());updateFrame();return;
  case 'open-panel':return showPanel(arg);
  case 'notice-copy':return send('notice-copy');
+ case 'quest-share':return send(action,'',S.questShareConsent!==true);
  case 'confirm-coop-world':case 'diagnostics':case 'save-history':return send(action);
  case 'accept-host-confirm':{
    if(!activeConfirm)return;
@@ -1007,6 +1014,7 @@ function handle(action,arg=''){
  case 'solo':return send('solo');
  case 'transport':return send('transport',undefined,arg);
  case 'overlay-enabled':return send('overlay','enabled',!S.overlay);
+ case 'overlay-quests':return send('overlay','quests',S.overlayQuests===false);
  case 'net-create':case 'net-leave':return send(action);
  case 'net-join':{
    const invite=(S.invite||'').trim();
@@ -1134,7 +1142,7 @@ function applyState(state){
  if(state.themePhotoUri===null)S.themePhotoUri='';
  if(typeof state.maximized==='boolean')S.maximized=state.maximized;
  if(state.mods)for(const id of Object.keys(mods))if(typeof state.mods[id]==='boolean')S.mods[id]=state.mods[id];
- for(const k of ['build','source','running','busy','discovering','discoverySummary','transport','network','status','hero','overlay','netStatus','lanHosting','nickname','peerCount','ping','roomLink','assetCapability','characterSlots','characterIndexBase','widgetCaps','saveSync','updatesAvailable','autoLauncherUpdates','availableLauncherUpdate','autoUpdateStatus','fullLauncherInstallerAvailable','buildVersion','revision','lanRulesStatus','compatibility','coopStatus','launchSteps','canConfirmCoopWorld','netDetail','lanDiscoveryEnabled','voiceEdition','fpsPreset','moon','hints','compact','activeCharacterSlot','mainHeroStatus','questProgressEnabled','homeQuestProgress','transferTargets']){
+ for(const k of ['build','source','running','busy','discovering','discoverySummary','transport','network','status','hero','overlay','overlayQuests','questShareConsent','netStatus','lanHosting','nickname','peerCount','ping','roomLink','assetCapability','characterSlots','characterIndexBase','widgetCaps','saveSync','updatesAvailable','autoLauncherUpdates','availableLauncherUpdate','autoUpdateStatus','fullLauncherInstallerAvailable','buildVersion','revision','lanRulesStatus','compatibility','coopStatus','launchSteps','canConfirmCoopWorld','netDetail','lanDiscoveryEnabled','voiceEdition','fpsPreset','moon','hints','compact','activeCharacterSlot','mainHeroStatus','questProgressEnabled','homeQuestProgress','transferTargets']){
    if(Object.hasOwn(state,k))S[k]=state[k];
  }
  if(state.paths&&typeof state.paths==='object'&&!Array.isArray(state.paths))S.paths={...S.paths,...state.paths};

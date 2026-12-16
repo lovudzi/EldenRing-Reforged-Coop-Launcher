@@ -56,6 +56,7 @@ internal sealed class LanCoopProof : IDisposable
     private readonly Task worker;
     private readonly Func<LauncherConfig> config;
     private readonly Func<IPAddress,Stream,CancellationToken,Task>? syncRules;
+    internal Func<LanCoopProof,IPAddress,Stream,CancellationToken,Task>? ShareQuests {private get;init;}
     internal LanCoopProof(IPAddress local,IPAddress peer,Func<LauncherConfig> current,int interfaceIndex=0,Func<IPAddress,Stream,CancellationToken,Task>? syncRules=null) {
         this.local=local;this.peer=peer;config=current;this.interfaceIndex=interfaceIndex;this.syncRules=syncRules;
         listener=new TcpListener(local,Port){ExclusiveAddressUse=true};
@@ -92,6 +93,10 @@ internal sealed class LanCoopProof : IDisposable
                         if(syncRules!=null)await syncRules(source.Address,stream,timeout.Token).ConfigureAwait(false);
                         continue;
                     }
+                    if(source.Address.Equals(peer)&&hello.AsSpan(0,4).SequenceEqual("ERQ1"u8)) {
+                        if(ShareQuests is {} share)await share(this,source.Address,stream,timeout.Token).ConfigureAwait(false);
+                        continue;
+                    }
                     if(!source.Address.Equals(peer)||!hello.AsSpan(0,4).SequenceEqual("ERL2"u8))continue;
                     var folder=AutoBuilder.CoopForEditor(c);
                     if(folder is null)continue;
@@ -119,6 +124,16 @@ internal sealed class LanCoopProof : IDisposable
                 }catch(Exception e) when(ContentScan.Recoverable(e)||e is CryptographicException or OperationCanceledException or SocketException){}
             }
         }catch(Exception e) when(e is OperationCanceledException or ObjectDisposedException or SocketException){}
+    }
+    internal async Task<int[]> FetchQuests(byte[] key,int[] localIds,CancellationToken cancel) {
+        using var timeout=CancellationTokenSource.CreateLinkedTokenSource(cancel,stop.Token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(4));
+        using var socket=new TcpClient(new IPEndPoint(local,0));
+        AutoLanDiscovery.PinUnicast(socket.Client,interfaceIndex);
+        await socket.ConnectAsync(peer,Port,timeout.Token).ConfigureAwait(false);
+        using var stream=socket.GetStream();
+        await stream.WriteAsync("ERQ1"u8.ToArray(),timeout.Token).ConfigureAwait(false);
+        return await QuestShareWire.LanExchange(stream,key,localIds,false,timeout.Token).ConfigureAwait(false);
     }
     internal async Task<byte[]> FetchRules(byte[] key,CancellationToken cancel) {
         using var timeout=CancellationTokenSource.CreateLinkedTokenSource(cancel,stop.Token);

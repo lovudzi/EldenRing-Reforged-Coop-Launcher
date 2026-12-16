@@ -284,3 +284,18 @@ assert.equal(glassStore.get('erd-glass:quiet'),'1');
 route('mods');
 assert.equal(els.get('content').scrollTop,0);
 console.log('PASS R271: scopes, cancel, persistent glass controls and inner scroll on route change.');
+
+host('state',{running:false,busy:false,mods:{coop:true},overlay:true,overlayQuests:true,questShareConsent:false});
+assert.match(route('screen'),/Делиться этапами квестов/);
+assert.match(els.get('content').innerHTML,/aria-checked="false" data-action="quest-share"/);
+run("handle('overlay-quests')");
+assert.deepEqual(sent.at(-1),{action:'overlay',arg:'quests',value:false});
+run("handle('quest-share')");
+assert.deepEqual(sent.at(-1),{action:'quest-share',arg:'',value:true});
+host('state',{questShareConsent:true,running:true});
+assert.match(els.get('content').innerHTML,/aria-checked="true" data-action="quest-share"/);
+run("handle('quest-share')");
+assert.deepEqual(sent.at(-1),{action:'quest-share',arg:'',value:false});
+host('state',{running:false,busy:false,questShareConsent:false,overlayQuests:false});
+assert.match(route('screen'),/data-action="quest-share" data-arg="" disabled/);
+console.log('PASS R273 distinct overlay/one-launch sharing options, opt-in and immediate withdrawal.');
