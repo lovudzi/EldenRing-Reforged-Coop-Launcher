@@ -119,8 +119,13 @@ function maybeShowIntro(){
  introShown=true;
  if(S.startupAnimation!==true||window.matchMedia?.('(prefers-reduced-motion: reduce)').matches||S.running)return;
  const intro=$('startup-intro');
+ intro.addEventListener('animationend',event=>{
+  if(event.target===intro)intro.hidden=true;
+ });
  intro.hidden=false;
- window.setTimeout(()=>{intro.hidden=true;},720);
+ if(S.uiSounds&&S.uiSoundVolume>0)send('ui-startup');
+ // Fallback when animations are canceled by a system setting or a stalled renderer.
+ window.setTimeout(()=>{intro.hidden=true;},820);
 }
 function themeSettings(){
  const photo=customThemePhoto();
@@ -164,7 +169,7 @@ function componentOffer(){
  return '<aside class="panel component-offer modal-scan" aria-label="Подготовка сети"><div class="component-offer-copy"><h2>Подготовка сети</h2>'+
  '<p class="muted small">Дополнительные компоненты нужны только для сетевых возможностей. Соло-игра доступна без них.</p>'+
  (data.message?'<p class="muted small" role="status">'+e(data.message)+'</p>':'')+'</div><div class="row">'+
- button(running?'Подготовка…':'Установить компоненты','components-install',{cls:'primary',glyph:'shield',disabled:!componentCanInstall(data)})+
+ button(running?'Подготовка…':'Установить недостающие компоненты','components-install',{cls:'primary',glyph:'shield',disabled:!componentCanInstall(data)})+
  button('Подробнее','go',{arg:'settings',cls:'ghost'})+button('Не сейчас','components-dismiss',{cls:'ghost',disabled:running})+'</div></aside>';
 }
 function componentSettings(){
@@ -175,13 +180,13 @@ function componentSettings(){
    (x.detail?'<p class="muted small">'+e(x.detail)+'</p>':'')+'</div>'+componentBadge(phase)+'</div>';
  }).join('');
  const phase=componentPhase(data),work=componentWorking(data);
- return '<section class="panel component-settings"><div class="panel-head"><div><h2>Компоненты сети</h2>'+
- '<p class="muted small">Проверка и установка дополнительных компонентов для сетевой игры.</p></div>'+mini('network')+'</div>'+
+ return '<section class="panel component-settings"><div class="panel-head"><div><h2>Компоненты лаунчера</h2>'+
+ '<p class="muted small">WebView2, сетевые компоненты и необязательный UnlockTheFps.</p></div>'+mini('network')+'</div>'+
  '<div class="component-list">'+(rows||notice('Сведения о компонентах ещё не получены.'))+'</div>'+
  '<div class="row modal-scan" role="status" aria-live="polite">'+componentBadge(work&&!['checking','downloading','verifying','installing','consent'].includes(phase)?'pending':phase)+
  (data?.message?'<p class="muted small component-message">'+e(data.message)+'</p>':'')+'</div>'+
  '<p class="muted small modal-scan">Если нужен Npcap, откроется его официальный установщик. Windows может запросить ваше подтверждение.</p>'+
- '<div class="row modal-scan">'+button(work?'Подготовка…':'Установить компоненты','components-install',{cls:'primary',glyph:'shield',disabled:!componentCanInstall(data)})+
+ '<div class="row modal-scan">'+button(work?'Подготовка…':'Установить недостающие компоненты','components-install',{cls:'primary',glyph:'shield',disabled:!componentCanInstall(data)})+
  (data?.canRefresh!==false?button('Проверить ещё раз','components-status',{cls:'ghost',glyph:'eye',disabled:locked()||work}):'')+'</div></section>';
 }
 const locked=()=>!S.connected||S.running||S.busy;
@@ -396,10 +401,16 @@ function viewScreen(){
  '<div class="onscreen" id="onscreen">'+(S.overlay?overlayBox():'<span class="badge">Оверлей выключен</span>')+'</div><div class="row" style="margin-top:13px">'+button('Настройки экрана','open-panel',{glyph:'eye',arg:'screen'})+'<kbd>'+e(S.key)+'</kbd></div></section>'+
  '<section class="panel compact"><div class="row between"><div class="fill"><h3>Кэш шейдеров</h3><p class="muted small">Очистка кэша драйвера в этой версии недоступна.</p></div>'+button('Открыть обслуживание','open-panel',{glyph:'cache',arg:'settings',disabled:locked()})+'</div></section></div>';
 }
+function scanActions(){
+ const running=S.discovering===true;
+ return '<div class="row modal-scan">'+button(running?'Ищу игру и моды…':'Найти игру и моды на ПК автоматически','scan-mods',{cls:'primary',glyph:'eye',disabled:locked()||running})+
+ (running?button('Отменить поиск','scan-cancel',{glyph:'arrow'}):'')+'</div>'+
+ (S.discoverySummary?'<p class="muted small modal-scan" role="status">'+e(S.discoverySummary)+'</p>':'');
+}
 function viewSettings(){
  return pageHead('ЛАУНЧЕР','Настройки','Пути, оформление и диагностика.')+
  '<div class="grid cols-2">'+componentSettings()+'<section class="panel"><div class="panel-head"><div><h2>Пути к компонентам</h2><p class="muted small">Установленные компоненты и папки игры.</p></div>'+mini('mods')+'</div>'+
- settingRow('Игра','Elden Ring',button('Папки','show-paths',{arg:'folders',glyph:'mods'}))+settingRow('Моды','Штатные каталоги сборки',button('Параметры','show-paths',{arg:'parameters',glyph:'settings'}))+'</section>'+
+ settingRow('Игра','Elden Ring',button('Папки','show-paths',{arg:'folders',glyph:'mods'}))+settingRow('Моды','Штатные каталоги сборки',button('Параметры','show-paths',{arg:'parameters',glyph:'settings'}))+scanActions()+'</section>'+
  '<section class="panel gold"><div class="panel-head"><h2>Оформление</h2>'+mini('star')+'</div>'+
  themeSettings()+
  settingRow('Холодный акцент','Переключить тёплое золото на лунный оттенок',toggle('Холодный акцент',S.moon,'moon','','Переключить палитру'))+
@@ -544,7 +555,7 @@ function drawPaths(){
      '<div class="row path-actions">'+(pathDialog==='folders'?button('Открыть','open-path',{arg:k,glyph:'arrow',disabled:locked()||!S.paths[k],title:'Открыть: '+pathLabels[k]}):'')+
      (pathDialog==='folders'&&['adaptation','saves'].includes(k)?'':button('Выбрать…','pick-path',{arg:k,glyph:'mods',disabled:locked(),title:'Выбрать: '+pathLabels[k]}))+'</div></div>';
  }).join('');
- const scan=pathDialog==='parameters'?'<div class="row modal-scan">'+button('Автопоиск модов','scan-mods',{cls:'primary',glyph:'eye',disabled:locked()})+'</div>':'';
+ const scan=pathDialog==='parameters'?scanActions():'';
  showDialog(title,'<p>'+(pathDialog==='folders'?'Рабочие папки лаунчера.':'Поиск в общей папке или отдельный путь для каждого мода.')+'</p>'+
    '<div class="path-list">'+buttons+'</div>'+scan,{preservePaths:true});
  if(focused)for(const el of dialog.querySelectorAll('button')){
@@ -711,6 +722,7 @@ function requestCharacterProgress(){
 function handle(action,arg=''){
  switch(action){
  case 'go':return go(arg);
+ case 'scan-cancel':return send(action);
  case 'components-dismiss':hideComponentOffer=true;return render();
  case 'components-status':if(!locked()&&!componentWorking(componentInfo())&&componentInfo()?.canRefresh!==false)send(action);return;
  case 'components-install':
@@ -955,7 +967,7 @@ function applyState(state){
  if(state.themePhotoUri===null)S.themePhotoUri='';
  if(typeof state.maximized==='boolean')S.maximized=state.maximized;
  if(state.mods)for(const id of Object.keys(mods))if(typeof state.mods[id]==='boolean')S.mods[id]=state.mods[id];
- for(const k of ['build','source','running','busy','transport','network','status','hero','overlay','netStatus','lanHosting','nickname','peerCount','ping','roomLink','assetCapability','characterSlots','characterIndexBase','widgetCaps','saveSync','updatesAvailable','revision','lanRulesStatus','compatibility','coopStatus','netDetail','lanDiscoveryEnabled','voiceEdition','fpsPreset','moon','hints','compact','activeCharacterSlot','mainHeroStatus','questProgressEnabled','homeQuestProgress','transferTargets']){
+ for(const k of ['build','source','running','busy','discovering','discoverySummary','transport','network','status','hero','overlay','netStatus','lanHosting','nickname','peerCount','ping','roomLink','assetCapability','characterSlots','characterIndexBase','widgetCaps','saveSync','updatesAvailable','revision','lanRulesStatus','compatibility','coopStatus','netDetail','lanDiscoveryEnabled','voiceEdition','fpsPreset','moon','hints','compact','activeCharacterSlot','mainHeroStatus','questProgressEnabled','homeQuestProgress','transferTargets']){
    if(Object.hasOwn(state,k))S[k]=state[k];
  }
  if(state.paths&&typeof state.paths==='object'&&!Array.isArray(state.paths))S.paths={...S.paths,...state.paths};

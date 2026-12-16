@@ -1,26 +1,55 @@
-"""Produce original quiet mono UI cues using damped sines; no game recordings."""
+"""Generate original, quiet mono UI cues. No game recordings or external samples."""
 from pathlib import Path
-import math, struct, wave
-here=Path(__file__).resolve().parent
-sample_rate=24000
-cues={
- "tap": (.086, .14, [(0,446,.68),(.005,659,.28)]),
- "startup": (.397, .185, [(0,262,.50),(.041,392,.45),(.090,523,.37)]),
- "confirm": (.242, .17, [(0,349,.57),(.029,523,.46),(.069,698,.26)])
+from math import cos, exp, pi, sin, tau
+import struct
+import wave
+
+ROOT = Path(__file__).resolve().parent
+RATE = 24000
+
+# Duration, normalized peak before the launcher's persisted volume multiplier,
+# and strikes (seconds, fundamental Hz, level, attack, decay).
+# Small inharmonic modes suggest wood/metal without an abrupt high-register click.
+CUES = {
+    "startup": (.490, .155, ((.025, 293.66, .72, .024, .142),
+                            (.075, 440.00, .45, .029, .153),
+                            (.128, 587.33, .24, .032, .131))),
+    "tap": (.095, .102, ((0, 349.23, .65, .006, .021),
+                        (.004, 586.17, .24, .008, .015))),
+    "confirm": (.307, .139, ((0, 392.00, .64, .011, .069),
+                            (.060, 523.25, .48, .016, .080),
+                            (.103, 659.25, .18, .018, .059))),
 }
-def sound(t,d,components):
- value=0
- for start,hz,gain in components:
-  q=t-start
-  if q<0:continue
-  rise=math.sin(min(q/.014,1)*math.pi/2)**2
-  decay=math.exp(-q/(d*.31))
-  value+=gain*rise*decay*(.90*math.sin(2*math.pi*hz*q)+.10*math.sin(2*math.pi*(hz*2.01)*q))
- tail=min(1.,(d-t)/.034)
- return value*(.5-.5*math.cos(math.pi*max(0.,tail)))
-for name,(duration,peak,components) in cues.items():
- samples=[sound(i/sample_rate,duration,components) for i in range(round(duration*sample_rate))]
- maximum=max(map(abs,samples))
- with wave.open(str(here/(name+'.wav')),'wb') as wav:
-  wav.setnchannels(1);wav.setsampwidth(2);wav.setframerate(sample_rate)
-  wav.writeframes(b''.join(struct.pack('<h',round(x*(32767*peak/maximum))) for x in samples))
+
+
+def strike(t, offset, pitch, level, attack, decay):
+    age = t - offset
+    if age < 0:
+        return 0
+    ramp = sin(pi / 2 * min(age / attack, 1)) ** 2
+    phase = tau * pitch * age
+    return level * ramp * exp(-age / decay) * (
+        .86 * sin(phase)
+        + .10 * exp(-age / .044) * sin(phase * 2.013)
+        + .04 * exp(-age / .019) * sin(phase * 2.765)
+    )
+
+
+def samples(duration, peak, strikes):
+    count = round(duration * RATE)
+    raw = []
+    for frame in range(count):
+        now = frame / RATE
+        remaining = (count - 1 - frame) / RATE
+        release = (1 - cos(pi * min(remaining / .030, 1))) / 2
+        raw.append(sum(strike(now, *voice) for voice in strikes) * release)
+    gain = 32767 * peak / max(map(abs, raw))
+    return [round(sample * gain) for sample in raw]
+
+
+if __name__ == "__main__":
+    for cue, params in CUES.items():
+        pcm = samples(*params)
+        with wave.open(str(ROOT / (cue + ".wav")), "wb") as file:
+            file.setparams((1, 2, RATE, 0, "NONE", "not compressed"))
+            file.writeframes(struct.pack(f"<{len(pcm)}h", *pcm))

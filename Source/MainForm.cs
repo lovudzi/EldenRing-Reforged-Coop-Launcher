@@ -246,27 +246,63 @@ internal sealed partial class MainForm : FramelessForm
         Component.Patches=>c with {Patches=path??Path.Combine(AppContext.BaseDirectory,"patches"),Patch=null},_=>c
     };
 
-    private async Task Scan(bool startup=false) {
+    private CancellationTokenSource? discoveryCancellation;
+    private string? discoverySummary;
+
+    private async Task Scan(bool startup=false,bool allLocalDrives=false) {
         if(startup) {
             var current=config;
-            if(!await Task.Run(()=>ModRecovery.StartupScanNeeded(current))) {
+            bool needed;
+            try {needed=await Task.Run(()=>ModRecovery.StartupScanNeeded(current),lifetime.Token);}
+            catch(OperationCanceledException){return;}
+            if(!needed) {
                 if(!closing){Fill();ValidateNow();}
                 return;
             }
+            if(closing||!ReferenceEquals(config,current))return;
         }
-        await Exclusive("Сканирую Steam и папки модов…",async ct=>{
+        await Exclusive("Ищу Elden Ring и моды на ПК…",async outer=>{
+            using var cancel=CancellationTokenSource.CreateLinkedTokenSource(outer);
+            discoveryCancellation=cancel;
+            discoverySummary=null;
+            PublishWeb(force:true);
+            var ct=cancel.Token;
             var old=config;
-            var outcome=await Task.Run(()=>{
-                var found=ModScanner.Scan(old,ct);
-                return (Report:found,Config:ModRecovery.Recover(old,found,ct));
-            },ct);
-            var recovered=outcome.Config with {Enabled=old.Enabled};
-            var me=await Task.Run(()=>AutoBuilder.FindEngine(recovered,false,ct),ct);
-            var core=await Task.Run(()=>Components.Verified(Components.Tier,Path.Combine(TierBundle.DirectoryPath(AppContext.BaseDirectory),Components.Tier.Leaf),ct),ct);
-            config=recovered with {Me3Executable=me,Me3Manual=recovered.Me3Manual&&SignatureIndex.Eq(me,recovered.Me3Executable),EasyTierCore=core??recovered.EasyTierCore};
-            ConfigStore.Save(config);Fill(outcome.Report);
-            if(outcome.Report.Limited)SetStatus("Поиск по дискам ограничен. При необходимости укажите более узкий корень.",false);
-        });
+            try {
+                var outcome=await Task.Run(()=>{
+                    var found=ModScanner.Scan(old,ct,allLocalDrives:startup||allLocalDrives,
+                        timeBudget:TimeSpan.FromSeconds(75));
+                    return (Report:found,Config:ModRecovery.Recover(old,found,ct));
+                },ct);
+                var recovered=outcome.Config with {Enabled=old.Enabled};
+                var me=Disk.FileOk(old.Me3Executable)?old.Me3Executable:
+                    await Task.Run(()=>AutoBuilder.FindEngine(recovered,false,ct),ct);
+                var core=await Task.Run(()=>Components.Verified(Components.Tier,Path.Combine(TierBundle.DirectoryPath(AppContext.BaseDirectory),Components.Tier.Leaf),ct),ct);
+                var next=recovered with {Me3Executable=me,Me3Manual=recovered.Me3Manual&&SignatureIndex.Eq(me,recovered.Me3Executable),EasyTierCore=core??recovered.EasyTierCore};
+                var prepared=await Task.Run(()=>(
+                    Payload:ConfigStore.PrepareSave(next,ct),
+                    Count:ModRecovery.ModsList.Count(k=>ModRecovery.Field(next,k) is string p&&ModScanner.Installed(next,k,p)),
+                    Game:ModScanner.Game(next.Game)),ct);
+                ct.ThrowIfCancellationRequested();
+                if(closing||!ReferenceEquals(config,old)||GameLauncher.GameRunning()) {
+                    if(!closing)discoverySummary="Результаты не применены: настройки изменились или игра уже запущена.";
+                    return;
+                }
+                ConfigStore.SavePrepared(prepared.Payload);config=next;
+                var count=prepared.Count;
+                discoverySummary=(prepared.Game?"Elden Ring найдена. ":"Elden Ring не найдена. ")+
+                    $"Распознано модов: {count} из {ModRecovery.ModsList.Length}."+
+                    (outcome.Report.Limited?" Достигнут лимит поиска. Для оставшихся модов укажите папку.":"")+
+                    (outcome.Report.Found.Any(x=>x.Value.Count>1&&Field(next,x.Key)==null)?" Неоднозначные пути не изменены.":"");
+                SetStatus(discoverySummary,false);
+                Fill(outcome.Report);
+            } catch(OperationCanceledException) when(ct.IsCancellationRequested) {
+                if(!closing){discoverySummary="Поиск отменён. Пути не изменены.";SetStatus(discoverySummary,false);}
+            } finally {
+                discoveryCancellation=null;
+            }
+        },refresh:false);
+        if(!closing){PublishWeb(force:true);ValidateNow(quiet:true);}
     }
 
     private static string Stamp(LauncherConfig c) {

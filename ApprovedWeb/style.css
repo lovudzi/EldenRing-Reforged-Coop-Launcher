@@ -249,12 +249,15 @@ body.game-visuals-paused .surface{background:var(--bg)}
 body.game-visuals-paused .panel{backdrop-filter:none}
 .theme-photo-preview{width:min(270px,100%);height:92px;display:block;margin-top:8px;object-fit:cover;border:1px solid var(--hair);border-radius:8px}
 /* Short, non-interactive launch accent; never blocks loading or clicks. */
-.startup-intro{position:fixed;inset:0;z-index:20;background:#0e1114;display:grid;place-content:center;justify-items:center;gap:22px;pointer-events:none;animation:intro-dissolve .72s ease both}
-.startup-intro img{display:block;width:60px;height:60px;object-fit:contain;filter:drop-shadow(0 0 15px #b3905140)}
-.startup-intro span{width:70px;height:1px;background:#d8b775;transform-origin:center;animation:intro-bar .66s ease both}
-@keyframes intro-dissolve{0%,55%{opacity:1}100%{opacity:0}}
-@keyframes intro-bar{0%{opacity:.2;transform:scaleX(.14)}75%,100%{opacity:.95;transform:scaleX(1)}}
-@media(prefers-reduced-motion:reduce){.startup-intro{display:none!important}.startup-intro span{animation:none}}
+.startup-intro{position:fixed;inset:0;z-index:20;background:#0e1114;display:grid;place-content:center;justify-items:center;gap:21px;pointer-events:none;animation:intro-dissolve .76s cubic-bezier(.4,0,.2,1) both}
+.startup-intro img{display:block;width:60px;height:60px;object-fit:contain;filter:drop-shadow(0 3px 14px #b3905166);animation:intro-emblem .65s cubic-bezier(.17,.72,.26,1) both}
+.startup-trace{display:block;width:76px;height:1px;color:#d8b775;background:color-mix(in srgb,currentColor 20%,transparent)}
+.startup-trace i{display:block;width:100%;height:100%;background:currentColor;transform-origin:left;animation:intro-bar .54s cubic-bezier(.18,.65,.27,1) both}
+@keyframes intro-dissolve{0%,56%{opacity:1}100%{opacity:0}}
+@keyframes intro-emblem{0%{opacity:0;transform:translateY(4px) scale(.96)}52%,100%{opacity:1;transform:translateY(0) scale(1)}}
+@keyframes intro-bar{0%{opacity:0;transform:scaleX(0)}26%{opacity:.9}100%{opacity:.95;transform:scaleX(1)}}
+@media(prefers-reduced-motion:reduce){.startup-intro{display:none!important}}
+body.game-visuals-paused .startup-intro{display:none!important}
 .topbar{position:sticky;top:0}
 body.compact-demo .topbar{top:0}
 @media(max-width:480px){.topbar,body.compact-demo .topbar{top:50px}}
@@ -286,7 +289,7 @@ body[data-scene] .panel,body[data-scene] .modal{background:linear-gradient(150de
 }
 body[data-scene] .panel.gold{border-color:var(--hair)}
 body[data-scene] .startup-intro{background:radial-gradient(ellipse at center,var(--scene-tone),var(--scene-crest) 80%)}
-body[data-scene] .startup-intro span{background:var(--scene-press)}
+body[data-scene] .startup-trace{color:var(--scene-press)}
 body.game-visuals-paused .scene::before{background:none}
 /* True light presets for Windows daylight, while the illustrated banner keeps its own ink. */
 body[data-scene="morning"],body[data-scene="day"]{
@@ -322,7 +325,7 @@ body[data-scene="morning"] .surface,body[data-scene="day"] .surface{
 :is(body[data-scene="morning"],body[data-scene="day"]) :is(.crown,.ch-crown,.ch-num,.ch-ext,.ch-adjust output,.ch-kicker,.badge.gold){color:#604418}
 :is(body[data-scene="morning"],body[data-scene="day"]) .badge.ok{color:#275a49}
 :is(body[data-scene="morning"],body[data-scene="day"]) .startup-intro img{filter:drop-shadow(0 4px 11px #4d392f66)}
-:is(body[data-scene="morning"],body[data-scene="day"]) .startup-intro span{background:#95692e}
+:is(body[data-scene="morning"],body[data-scene="day"]) .startup-trace{color:#95692e}
 :is(body[data-scene="morning"],body[data-scene="day"]).game-visuals-paused .surface{background:var(--scene-crest)}
 .brand-emblem{display:block;width:min(35px,90%);height:auto}
 @media(min-width:481px) and (max-width:680px){.topbar .crumb-origin{display:none}.topbar .slash{display:none}}

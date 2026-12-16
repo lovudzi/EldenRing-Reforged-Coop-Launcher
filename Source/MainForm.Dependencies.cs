@@ -17,7 +17,7 @@ internal sealed partial class MainForm {
     private async Task WebInstallDependencies() {
         if(busy||closing||GameLauncher.GameRunning())return;
         if(await AskWeb("Установить игровые компоненты?",
-            "Будут скачаны проверенные версии EasyTier Game и экспериментального адаптера офлайн-LAN. "+
+            "Будут проверены WebView2, EasyTier Game, адаптер офлайн-LAN и UnlockTheFps. Отсутствующие компоненты загружаются из официальных источников. UnlockTheFps автоматически не включается. "+
             "Если Npcap не установлен, откроется официальный установщик с обычным запросом Windows. "+
             "Подтвердите установку драйвера только в его окне. Оригинальные файлы игры не меняются.")<0)return;
         await Exclusive("Проверяю и устанавливаю игровые компоненты…",async ct=>{
@@ -28,6 +28,10 @@ internal sealed partial class MainForm {
             });
             var snapshot=config;
             webDependencies=await Task.Run(()=>DependencyBootstrap.InstallAsync(snapshot,state=>((IProgress<DependencyState>)progress).Report(state),ct),ct);
+            if(!closing&&webDependencies.InstalledFpsPath is string fps&&OptionalMods.Find(Component.Fps,config.Fps)==null) {
+                var next=config with {Fps=fps};
+                ConfigStore.Save(next);config=next;
+            }
             if(!closing)PublishWeb(force:true);
         },refresh:false);
     }

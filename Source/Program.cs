@@ -17,6 +17,7 @@ internal static class Program
         bool setup=args.Length==1&&args[0]=="--install"||args.Length==0&&
             string.Equals(Path.GetFileName(Environment.ProcessPath),SetupRules.SetupExe,StringComparison.OrdinalIgnoreCase);
         if(setup){Application.Run(new InstallerForm());return;}
+        if(!DependencyBootstrap.EnsureWebViewAtStartup())return;
         PendingRoom? room=null;
         string? warning=null;
         if(args.Length==2&&args[0]=="--resume-room")try {room=RoomVault.Take(args[1]);}

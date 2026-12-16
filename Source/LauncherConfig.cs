@@ -86,19 +86,23 @@ public static class ConfigStore
             !Enum.IsDefined(c.Mode) || string.IsNullOrWhiteSpace(c.Patches)) throw new IOException("Некорректный launcher_config.json.");
         return c;
     }
-    public static void Save(LauncherConfig c) {
+    public static void Save(LauncherConfig c)=>SavePrepared(PrepareSave(c,CancellationToken.None));
+    internal static void SavePrepared(string payload)=>Disk.Write(Pathname,payload);
+    internal static string PrepareSave(LauncherConfig c,CancellationToken ct) {
+        ct.ThrowIfCancellationRequested();
         string? Find(string? root, params string[] pieces) {
             var path=Disk.Child(root,pieces); return Disk.FileOk(path)?path:null;
         }
         var voice=ModScanner.VoiceData(c.Voice);
         string[] dlls;
-        try {dlls=ModScanner.ErrDlls(c.Reforged,CancellationToken.None).ToArray();}
+        try {dlls=ModScanner.ErrDlls(c.Reforged,ct).ToArray();}
         catch(Exception e) when(e is IOException or UnauthorizedAccessException or ArgumentException) {dlls=[];}
         var files=new ResolvedFiles(Find(c.Game,"eldenring.exe"),Find(c.Engine,"modengine2_launcher.exe"),
             Find(c.Engine,"config_eldenring.toml"),ModScanner.CoopDll(c.Coop),Find(c.Coop,"ersc_settings.ini"),
             dlls,Find(ModScanner.ErrData(c.Reforged),"regulation.bin"),voice,Find(voice,"regulation.bin"),
             Find(c.Patches,"regulation.bin"),Find(c.Patches,ConflictValidator.MetaName),OptionalMods.Find(Component.Fps,c.Fps)?.Dll,(c.QuestPathSelected?QuestPathImport.Installed(QuestPathImport.Target):OptionalMods.Find(Component.Quest,c.Quest))?.Dll);
-        Disk.Write(Pathname, JsonSerializer.Serialize(c with {Files=files}, Json) + Environment.NewLine);
+        ct.ThrowIfCancellationRequested();
+        return JsonSerializer.Serialize(c with {Files=files}, Json) + Environment.NewLine;
     }
 }
 

@@ -6,8 +6,10 @@ using Microsoft.Win32;
 namespace EldenRingLauncher;
 
 internal sealed record DependencyItem(string Id,string Name,bool Required,string Status,string Detail);
-internal sealed record DependencyState(string Phase,DependencyItem[] Items,string Message,bool Offer);
-internal static class DependencyBootstrap {
+internal sealed record DependencyState(string Phase,DependencyItem[] Items,string Message,bool Offer) {
+    [System.Text.Json.Serialization.JsonIgnore] internal string? InstalledFpsPath {get;init;}
+}
+internal static partial class DependencyBootstrap {
     internal const string NpcapUrl="https://npcap.com/dist/npcap-1.90.exe";
     internal const string NpcapSha="682b57e1c05ef375931975c9d6ded40888f4bfdf9f4b11571e654f962f1199b6";
     internal const string GbeUrl="https://github.com/Detanup01/gbe_fork/releases/download/release-2026_09_27/emu-win-release-vs22.7z";
@@ -24,13 +26,18 @@ internal static class DependencyBootstrap {
         }
         bool easy=TierBundle.FindInstalled(ct)!=null;
         bool gbe=LanEngine.Installed(ct);
+        bool webview=OperatingSystem.IsWindows()&&WebViewAvailable();
+        bool fps=InstalledFps(config)!=null;
         DependencyItem[] items=[
+            new("webview","Microsoft Edge WebView2 Runtime",true,webview?"ready":"missing",webview?"Среда интерфейса доступна.":"Устанавливается официальным установщиком Microsoft."),
+            new("fps","UnlockTheFps",false,fps?"ready":"missing",fps?"Мод найден. Включение отдельно на вкладке «Моды».":"Необязательный FPS-мод. Автоматически не включается."),
             new("npcap","Npcap",true,pcap?"ready":pcapError!=null?"error":"missing",pcap?"Драйвер и системные компоненты найдены.":pcapError??"Официальный интерактивный установщик; нужны права Windows."),
             new("easytier","EasyTier Game",true,easy?"ready":"missing",easy?"Проверены файлы комплекта EasyTier Game 1.5.5.":"Официальный комплект 1.5.5 не установлен."),
             new("gbe","gbe_fork (экспериментальный офлайн-LAN)",false,gbe?"ready":"missing",gbe?"Библиотека совпадает с закреплённым SHA-256.":"Нужен только для экспериментальной локальной игры без Steam-сети.")
         ];
         bool missing=items.Any(x=>x.Status!="ready");
-        return new(missing?"missing":"ready",items,missing?"Некоторые компоненты не установлены.":"Компоненты найдены и проверены.",missing);
+        bool networkMissing=!pcap||!easy||!gbe;
+        return new(missing?"missing":"ready",items,missing?"Некоторые компоненты не установлены.":"Компоненты найдены и проверены.",networkMissing);
     }
 
     private static bool NpcapInstalled() {
@@ -44,16 +51,18 @@ internal static class DependencyBootstrap {
     internal static async Task<DependencyState> InstallAsync(LauncherConfig config,Action<DependencyState>? progress,CancellationToken ct) {
         if(!OperatingSystem.IsWindows())throw new PlatformNotSupportedException("Компоненты устанавливаются только на Windows x64.");
         await Gate.WaitAsync(ct).ConfigureAwait(false);
+        string? fpsPath=null;
         var errors=new Dictionary<string,string>(StringComparer.Ordinal);
         void Report(string msg)=>progress?.Invoke(Probe(config,ct) with {Phase="installing",Message=msg,Offer=false});
         async Task Step(string id,Func<Task> run) {
             try{await run().ConfigureAwait(false);}
             catch(Exception e) when(ContentScan.Recoverable(e)||e is HttpRequestException or
-                System.ComponentModel.Win32Exception or InvalidOperationException or CryptographicException or System.Security.SecurityException) {
+                System.ComponentModel.Win32Exception or InvalidOperationException or CryptographicException or System.Security.SecurityException or System.Text.Json.JsonException or KeyNotFoundException) {
                 errors[id]=e is System.ComponentModel.Win32Exception {NativeErrorCode:1223}?"Установка отменена в Windows.":e.Message;
             }
         }
         try {
+            await Step("webview",()=>InstallWebView(ct)).ConfigureAwait(false);
             Report("Проверяю EasyTier Game…");
             await Step("easytier",async ()=>{
                 if(TierBundle.FindInstalled(ct)==null&&await Components.Ensure(Components.TierGame,null,null,true,ct).ConfigureAwait(false)==null)
@@ -68,10 +77,18 @@ internal static class DependencyBootstrap {
                 Report("Скачиваю Npcap; подтвердите установку в официальном окне Windows.");
                 await InstallNpcap(ct).ConfigureAwait(false);
             }).ConfigureAwait(false);
-            var state=Probe(config,ct);
+            await Step("fps",async ()=>{
+                if(InstalledFps(config)!=null)return;
+                Report("Проверяю официальный выпуск UnlockTheFps…");
+                using var expiry=CancellationTokenSource.CreateLinkedTokenSource(ct);
+                expiry.CancelAfter(TimeSpan.FromMinutes(3));
+                try{fpsPath=await InstallFps(expiry.Token).ConfigureAwait(false);}
+                catch(OperationCanceledException) when(!ct.IsCancellationRequested){throw new IOException("Сервер UnlockTheFps не ответил вовремя.");}
+            }).ConfigureAwait(false);
+            var state=Probe(fpsPath!=null?config with {Fps=fpsPath}:config,ct) with {InstalledFpsPath=fpsPath};
             if(errors.Count==0)return state;
-            return new("error",state.Items.Select(x=>errors.TryGetValue(x.Id,out string? issue)?x with {Status="error",Detail=issue}:x).ToArray(),
-                "Не все компоненты установлены. Подробности ниже.",true);
+            return new DependencyState("error",state.Items.Select(x=>errors.TryGetValue(x.Id,out string? issue)?x with {Status="error",Detail=issue}:x).ToArray(),
+                "Не все компоненты установлены. Подробности ниже.",state.Offer) {InstalledFpsPath=fpsPath};
         }finally{Gate.Release();}
     }
 
@@ -147,20 +164,25 @@ internal static class DependencyBootstrap {
     internal static async Task<HttpResponseMessage> OfficialDownload(HttpClient client,string url,CancellationToken ct) {
         var origin=new Uri(url);
         if(origin.Scheme!="https"||!origin.IsDefaultPort||origin.UserInfo.Length!=0||
-           origin.Host is not ("github.com" or "npcap.com"))throw new IOException("Недопустимый адрес зависимости.");
+           origin.Host is not ("github.com" or "npcap.com" or "go.microsoft.com"))throw new IOException("Недопустимый адрес зависимости.");
         Uri next=origin;
         for(int i=0;i<4;i++) {
             var response=await client.GetAsync(next,HttpCompletionOption.ResponseHeadersRead,ct).ConfigureAwait(false);
             if(response.IsSuccessStatusCode)return response;
             int code=(int)response.StatusCode;var follow=response.Headers.Location;response.Dispose();
             if(code is not (301 or 302 or 303 or 307 or 308)||follow is null||!follow.IsAbsoluteUri||
-                follow.Scheme!="https"||!follow.IsDefaultPort||follow.UserInfo.Length!=0||origin.Host!="github.com"||
-                follow.Host is not ("release-assets.githubusercontent.com" or "objects.githubusercontent.com"))
+                follow.Scheme!="https"||!follow.IsDefaultPort||follow.UserInfo.Length!=0||!AllowedRedirect(origin.Host,follow.Host))
                 throw new HttpRequestException("Официальный сервер загрузки ответил HTTP "+code+" или предложил запрещённое перенаправление.");
             next=follow;
         }
         throw new HttpRequestException("Слишком много перенаправлений от официального сервера.");
     }
+
+    internal static bool AllowedRedirect(string origin,string host)=>origin switch {
+        "github.com"=>host is "release-assets.githubusercontent.com" or "objects.githubusercontent.com",
+        "go.microsoft.com"=>host is "go.microsoft.com" or "download.microsoft.com" or "msedge.sf.dl.delivery.mp.microsoft.com" or "msedge.dl.delivery.mp.microsoft.com",
+        _=>false
+    };
 
     private static async Task BoundedCopy(Stream input,Stream output,long limit,CancellationToken ct) {
         byte[] chunk=new byte[65536];int count;long length=0;

@@ -9,6 +9,7 @@ internal sealed class ScanReport
     public Dictionary<Component, List<string>> Found { get; } =
         Enum.GetValues<Component>().ToDictionary(x => x, _ => new List<string>());
     public string? Steam { get; set; }
+    public string? PreferredSteamGame { get; set; }
     public List<string> Me3Profiles { get; } = [];
     public int Visited { get; set; }
     public int Inaccessible { get; set; }
@@ -91,7 +92,7 @@ internal static class ModScanner
         }
         return roots;
     }
-    public static IEnumerable<string> SteamGames(string steam) {
+    private static IEnumerable<string> SteamLibraries(string steam) {
         var libraries=new HashSet<string>(StringComparer.OrdinalIgnoreCase) { Path.GetDirectoryName(steam)! };
         foreach (var sub in new[]{"steamapps","config"}) {
             string vdf=Path.Combine(Path.GetDirectoryName(steam)!,sub,"libraryfolders.vdf");
@@ -99,7 +100,10 @@ internal static class ModScanner
             try { foreach(var dir in VdfPathValues(Disk.ReadText(vdf,1024*1024))) libraries.Add(Disk.Full(dir)); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or RegexMatchTimeoutException) { }
         }
-        foreach (var library in libraries) {
+        return libraries;
+    }
+    public static IEnumerable<string> SteamGames(string steam) {
+        foreach (var library in SteamLibraries(steam)) {
             string apps=Path.Combine(library,"steamapps"), manifest=Path.Combine(apps,"appmanifest_1245620.acf");
             string name="ELDEN RING";
             if (Disk.FileOk(manifest)) try {
@@ -112,39 +116,58 @@ internal static class ModScanner
             if (Game(game)) yield return game;
         }
     }
-    public static ScanReport Scan(LauncherConfig c,CancellationToken ct,IEnumerable<string>? defaultRoots=null) {
+    public static ScanReport Scan(LauncherConfig c,CancellationToken ct,IEnumerable<string>? defaultRoots=null,bool allLocalDrives=false,TimeSpan? timeBudget=null) {
+        ct.ThrowIfCancellationRequested();
         ContentScan.Invalidate();
         var result=new ScanReport {Steam= Steam(c.Steam) ? c.Steam : SteamCandidates().FirstOrDefault()};
         var games=new List<string>();
-        if(result.Steam!=null)games.AddRange(SteamGames(result.Steam));
+        if(result.Steam!=null) {
+            games.AddRange(SteamGames(result.Steam));
+            if(games.Count==1)result.PreferredSteamGame=games[0];
+        }
         if(Game(c.Game))games.Insert(0,c.Game!);
         foreach(var game in games)result.Add(Component.Game,game);
-        var selected=Directory.Exists(c.Root)?c.Root:null;
+        string? configuredRoot=null;
+        if(!string.IsNullOrEmpty(c.Root))try {
+            var path=Disk.Full(c.Root);
+            if(Directory.Exists(path))configuredRoot=path;
+        }catch(Exception e) when(ContentScan.Recoverable(e)){}
+        var selected=allLocalDrives?null:configuredRoot;
         var defaults=(defaultRoots??ContentScan.Defaults()).ToArray();
         // Keep explicit stored paths valid even outside the discovery area. Only
         // new automatic discoveries honor the selected scope.
         var roots=selected is null?defaults:[selected];
-        var priority=selected is null?defaults.Where(p=>!SignatureIndex.Eq(p,Path.GetPathRoot(p))).Concat(games):[];
+        var priority=selected is null?games.AsEnumerable()
+            .Concat(configuredRoot!=null?[configuredRoot]:[])
+            .Concat(result.Steam!=null?SteamLibraries(result.Steam).Where(x=>!SignatureIndex.Eq(x,Path.GetPathRoot(x))):[])
+            .Concat(defaults.Where(p=>!SignatureIndex.Eq(p,Path.GetPathRoot(p)))):[];
+
         var index=ContentScan.Walk(roots,result,selected is null?70000:110000,ct,
-            gatherTools:true,broad:selected is null,priority:priority);
-        Populate(result,index);
+            gatherTools:true,broad:selected is null,priority:priority,timeBudget:timeBudget);
+        ct.ThrowIfCancellationRequested();
+        Populate(result,index,ct,requireShimon:allLocalDrives);
         if(Engine(c.Engine))result.Add(Component.Engine,c.Engine!);
         return result;
     }
-    private static void Populate(ScanReport result,SignatureIndex index) {
+    private static void Populate(ScanReport result,SignatureIndex index,CancellationToken ct=default,bool requireShimon=false) {
         var err=index.Layouts();
         foreach(var layout in err) {
+            ct.ThrowIfCancellationRequested();
             ContentScan.Learn(layout);result.Add(Component.Reforged,layout.Root);
             bool canonical=layout.Natives.Any(x=>SignatureIndex.Eq(SignatureIndex.CanonicalErrRoot(x),layout.Root));
             var bundled=index.Coops.Where(x=>SignatureIndex.Below(x,canonical?layout.Root:layout.Data)&&CoopDll(x)!=null).ToArray();
             ContentScan.LearnBundled(layout.Root,layout.Data,bundled);
         }
-        foreach(var folder in index.Coops)
+        foreach(var folder in index.Coops) {
+            ct.ThrowIfCancellationRequested();
             if(CoopDll(folder)!=null)result.Add(Component.Coop,folder);else result.CoopIncomplete.Add(folder);
+        }
         var errData=err.Select(x=>x.Data).ToHashSet(SignatureIndex.Cmp);
         foreach(var voice in index.AudioRoots.Concat(index.TextRoots).Except(errData,SignatureIndex.Cmp).Distinct(SignatureIndex.Cmp)) {
+            ct.ThrowIfCancellationRequested();
             if(Game(voice))continue;
             if(ShimonVoice.Find(voice) is ShimonPackage shimon){result.Add(Component.Voice,shimon.Root);continue;}
+            if(requireShimon)continue;
             result.Add(Component.Voice,voice);
             ContentScan.LearnVoice(voice,index.Anchors[voice]);
             if(!index.AudioRoots.Contains(voice))result.VoiceTextOnly.Add(voice);

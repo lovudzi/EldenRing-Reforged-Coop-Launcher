@@ -8,8 +8,8 @@ internal sealed partial class MainForm {
     private static readonly string[] ApprovedCommands=[
         "components-status","components-install",
         "init","play","stop","mod","build","source","transport","solo","overlay","net-create","net-join","net-leave",
-        "net-nickname","net-copy","lan-auto","lan-role","lan-ip","sync","diagnostics","character-slots","character-stats","stat.apply","quest-catalog","quest-progress","main-hero","save-sync","mod-folder","fps-preset","ui-tap","ui-volume","ui-preview","panel-opacity","theme","theme-photo","theme-photo-clear","desktop-shortcut","start-shortcut","taskbar-pin",
-        "voice-edition","minimize","maximize","window-drag","close","paths","pick-path","open-path","browse-path","set-path","choose-path","scan-mods",
+        "net-nickname","net-copy","lan-auto","lan-role","lan-ip","sync","diagnostics","character-slots","character-stats","stat.apply","quest-catalog","quest-progress","main-hero","save-sync","mod-folder","fps-preset","ui-tap","ui-startup","ui-volume","ui-preview","panel-opacity","theme","theme-photo","theme-photo-clear","desktop-shortcut","start-shortcut","taskbar-pin",
+        "voice-edition","minimize","maximize","window-drag","close","paths","pick-path","open-path","browse-path","set-path","choose-path","scan-mods","scan-cancel",
         "lan-copy","lan-invite","net-check","ui-pref","coop-password","save-delete-character","hero.transfer","save-transfer","save-history","save-restore","confirm-answer","notice-copy","adapt","update-local","update-github"
     ];
     private ApprovedWebHost? approvedWeb;
@@ -23,6 +23,7 @@ internal sealed partial class MainForm {
     private object[] webSlots=[];
     private bool buildingWebSlots;
     private bool webReady;
+    private bool startupCuePlayed;
 
     private async Task StartApprovedWeb() {
         var host=new ApprovedWebHost(ApprovedCommands){Dock=DockStyle.Fill};
@@ -41,7 +42,6 @@ internal sealed partial class MainForm {
             webReady=true;
             _=LoadWebCharacters();
             PublishWeb(force:true);
-            if(config.StartupAnimation)PlayInterfaceSound(InterfaceCue.Startup);
             host.Focus();
         }catch(Exception e) {
             if(!closing)WebFailure(host,e.Message);
@@ -151,7 +151,7 @@ internal sealed partial class MainForm {
         var edge=EdgeColor(currentScene);
         if(BackColor!=edge)BackColor=edge;
         var state=new {
-            components=webDependencies,
+            components=webDependencies,discovering=discoveryCancellation!=null,discoverySummary,
             mods=new{err=Has(Mods.Reforged),coop=Has(Mods.Coop),voice=Has(Mods.Voice),quest=Has(Mods.Quest),fps=Has(Mods.Fps)},
             build=config.FilesMode==BuildFiles.Original?"original":"adapted",
             source=config.ErrCoopSource switch{ErrCoopSource.InsideReforged=>"err",ErrCoopSource.External=>"ext",_=>"auto"},
@@ -194,7 +194,15 @@ internal sealed partial class MainForm {
         }
         string a=String("arg"),value=String("value",action is "browse-path" or "set-path" or "choose-path" or "update-local"?4096:180);
         try {
+            if(action=="scan-cancel"){discoveryCancellation?.Cancel();return;}
             if(action=="ui-tap"){PlayInterfaceSound(InterfaceCue.Tap);return;}
+            if(action=="ui-startup") {
+                if(webReady&&config.StartupAnimation&&!startupCuePlayed) {
+                    startupCuePlayed=true;
+                    PlayInterfaceSound(InterfaceCue.Startup);
+                }
+                return;
+            }
             if(action is "components-status"){await WebCheckDependencies();return;}
             if(action is "components-install"){await WebInstallDependencies();return;}
             if(action is "init"){if(!dependencyProbeStarted){dependencyProbeStarted=true;_ = WebCheckDependencies();}PublishWeb(force:true);if(webPromptDisplay is {} prompt)approvedWeb?.Publish("confirm",prompt);return;}
@@ -269,7 +277,7 @@ internal sealed partial class MainForm {
                 case "browse-path":await WebBrowsePath(a,value);break;
                 case "set-path":await WebChoosePath(a,value);break;
                 case "choose-path":await WebChoosePath(a,value,true);break;
-                case "scan-mods":await Scan();approvedWeb?.Publish("paths",WebPaths());break;
+                case "scan-mods":await Scan(allLocalDrives:true);approvedWeb?.Publish("paths",WebPaths());break;
                 case "adapt":await Adapt();break;
                 case "update-local":await WebUpdate(false,value);break;
                 case "update-github":await WebUpdate(true,"");break;

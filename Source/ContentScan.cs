@@ -144,6 +144,8 @@ internal static class ContentScan
         string profile=Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         string desktop=Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
         if(!string.IsNullOrEmpty(desktop))yield return desktop;
+        string documents=Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+        if(!string.IsNullOrEmpty(documents))yield return documents;
         if(!string.IsNullOrEmpty(profile)) {
             if(OperatingSystem.IsWindows()) {
                 string? relocated=null;
@@ -172,7 +174,9 @@ internal static class ContentScan
         return new[]{"Windows","System Volume Information","$Recycle.Bin","Recovery"}.Contains(Path.GetFileName(p),SignatureIndex.Cmp);
     }
     internal static SignatureIndex Walk(IEnumerable<string> roots,ScanReport? report,int limit,CancellationToken ct,
-        bool gatherTools=false, bool broad=false,IEnumerable<string>? priority=null,bool selectedVoiceAssets=false) {
+        bool gatherTools=false, bool broad=false,IEnumerable<string>? priority=null,bool selectedVoiceAssets=false, TimeSpan? timeBudget=null) {
+        long start=System.Diagnostics.Stopwatch.GetTimestamp();
+        bool TimedOut()=>timeBudget is {} budget&&System.Diagnostics.Stopwatch.GetElapsedTime(start)>=budget;
         var index=new SignatureIndex();
         var queue=new Queue<(string Path,bool Broad,string Scope)>();
         var seen=new HashSet<string>(SignatureIndex.Cmp);
@@ -182,32 +186,35 @@ internal static class ContentScan
         void Enqueue(IEnumerable<string> list,Queue<(string,bool,string)> target,bool isBroad) {
             foreach(var raw in list) {
                 try {
-                    if(Directory.Exists(raw)) {
-                        var p=Path.TrimEndingDirectorySeparator(Disk.Full(raw));
-                        if(seen.Add(p))target.Enqueue((p,isBroad,p));
-                    }
+                    var p=Path.TrimEndingDirectorySeparator(Disk.Full(raw));
+                    if(Directory.Exists(p)&&seen.Add(p))target.Enqueue((p,isBroad,p));
                 }catch(Exception e) when(Recoverable(e)){}
             }
         }
         Enqueue(priority??[],urgent,false);
         Enqueue(roots,queue,broad);
-        int files=0,visited=0;
-        while(urgent.TryDequeue(out var node)||queue.TryDequeue(out node)) {
+        int files=0,visited=0,turn=0;
+        // Nearby user folders and Steam get priority, but cannot starve the
+        // breadth-first walk of the fixed drives.
+        bool Next(out (string Path,bool Broad,string Scope) node) =>
+            ++turn%4==0?(queue.TryDequeue(out node)||urgent.TryDequeue(out node)):
+                (urgent.TryDequeue(out node)||queue.TryDequeue(out node));
+        while(Next(out var node)) {
             ct.ThrowIfCancellationRequested();
             try {
                 string p=node.Path;
-                if(++visited>limit){if(report!=null)report.Limited=true;break;}
+                if(++visited>limit||TimedOut()){if(report!=null)report.Limited=true;break;}
                 Disk.Check(p);
                 index.Subset.Add(p);
                 if(report!=null)report.Visited++;
                 if(gatherTools&&report!=null) {
-                    if(ModScanner.Game(p))report.Add(Component.Game,p);
-                    if(ModScanner.Engine(p))report.Add(Component.Engine,p);
+                    if(File.Exists(Path.Combine(p,"eldenring.exe"))&&ModScanner.Game(p))report.Add(Component.Game,p);
+                    if(File.Exists(Path.Combine(p,"modengine2_launcher.exe"))&&ModScanner.Engine(p))report.Add(Component.Engine,p);
                     if(Disk.FileOk(Path.Combine(p,"patch_meta.json"))&&ModScanner.Patch(p))report.Add(Component.Patches,p);
                 }
                 foreach(var f in Directory.EnumerateFiles(p,"*",Local)) {
                     ct.ThrowIfCancellationRequested();
-                    if(++files>2_000_000){if(report!=null)report.Limited=true;return index;}
+                    if(++files>2_000_000||TimedOut()){if(report!=null)report.Limited=true;return index;}
                     index.Record(p,f,node.Scope,selectedVoiceAssets);
                     if(report is null)continue;
                     foreach(var k in new[]{Component.Fps,Component.Quest})
@@ -221,6 +228,7 @@ internal static class ContentScan
                 foreach(var d in Directory.EnumerateDirectories(p,"*",Local)) {
                     ct.ThrowIfCancellationRequested();
                     if(generated.Contains(d)||node.Broad&&SkipSystem(d)||IsVariantDirectory(Path.GetFileName(d)))continue;
+                    if(TimedOut()){if(report!=null)report.Limited=true;return index;}
                     if(seen.Count>=limit*2){if(report!=null)report.Limited=true;break;}
                     if(seen.Add(d))next.Enqueue((d,node.Broad,node.Scope));
                 }

@@ -56,17 +56,16 @@ internal static class ModRecovery
     }
     internal static bool StartupScanNeeded(LauncherConfig c) {
         if(!c.SignatureScanCompleted||!ModScanner.Game(c.Game)||c.Root!=null&&!Directory.Exists(c.Root))return true;
-        bool any=false;
         foreach(var k in ModsList) {
             var path=Field(c,k);
             if(path is null)continue;
-            any=true;
             if(Normalize(k,path) is null)return true;
         }
-        return !any;
+        return false;
     }
     internal static LauncherConfig Recover(LauncherConfig c,ScanReport report,CancellationToken ct) {
-        var game=ModScanner.Choose(c.Game,report.Found[Component.Game],ModScanner.Game);
+        var game=ModScanner.Game(c.Game)?c.Game:report.PreferredSteamGame??
+            ModScanner.Choose(c.Game,report.Found[Component.Game],ModScanner.Game);
         var engine=ModScanner.Choose(c.Engine,report.Found[Component.Engine],ModScanner.Engine);
         string? RecoverOne(Component k) {
             var old=Field(c,k);
@@ -87,7 +86,8 @@ internal static class ModRecovery
             return hits.Length==1?hits[0]:old;
         }
         string? standard=Disk.Child(game,"SeamlessCoop");
-        var coop=(!c.CoopManual?ModScanner.SteamCoop(game):null)??RecoverOne(Component.Coop);
+        var coop=ModScanner.CoopDll(c.Coop)!=null?c.Coop:
+            (!c.CoopManual?ModScanner.SteamCoop(game):null)??RecoverOne(Component.Coop);
         var fps=RecoverOne(Component.Fps);
         var retainedFps=SignatureIndex.Eq(fps,c.Fps)||c.Fps!=null&&OptionalMods.Find(Component.Fps,fps)!=null;
         var modEngine=c.Mode;
