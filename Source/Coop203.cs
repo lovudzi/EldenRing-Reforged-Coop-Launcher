@@ -48,6 +48,30 @@ internal static class Coop203 {
                 throw new IOException("Seamless Co-op: english.json не содержит таблицу локализации: "+path);
         }catch(JsonException e){throw new IOException("Seamless Co-op: повреждён english.json: "+path,e);}
     }
+    internal const string LocaleKey="LANGUAGE/mod_language_override";
+    // Resolve only files already present in the selected ERSC runtime. In
+    // particular, never relabel English JSON as Russian or change SHIMON/Steam.
+    internal static string SelectLocale(string localeDirectory,string? explicitLocale,string? gameLocale,CancellationToken ct) {
+        bool Usable(string? name) {
+            ct.ThrowIfCancellationRequested();
+            if(name is null||name.Length is <1 or >64||
+                !name.All(c=>char.IsAsciiLetterOrDigit(c)||c is '-' or '_'))return false;
+            var path=Path.Combine(localeDirectory,name+".json");
+            if(!Disk.FileOk(path))return false;
+            try {
+                using var json=JsonDocument.Parse(Disk.ReadBytes(path,1024*1024));
+                return json.RootElement.ValueKind==JsonValueKind.Object&&json.RootElement.EnumerateObject().Any();
+            }catch(Exception e) when(ContentScan.Recoverable(e)||e is JsonException){return false;}
+        }
+        foreach(var candidate in new[]{explicitLocale,gameLocale,"english"}.Select(x=>x?.Trim().ToLowerInvariant()).Distinct(StringComparer.Ordinal))
+            if(Usable(candidate))return candidate!;
+        throw new IOException("В Seamless Co-op не найден пригодный locale/english.json. Восстановите официальный комплект модификации.");
+    }
+
+    internal static string SelectLocale(Plan plan,IniDocument ini,string localeDirectory,CancellationToken ct)=>
+        SelectLocale(localeDirectory,ini.Get(LocaleKey),
+            plan.Shimon!=null||plan.VoiceData!=null?"russian":SteamGameLanguage.ReadConfigured(plan.Game),ct);
+
     internal static Dictionary<string,string> Overrides(IniDocument doc) {
         foreach(string key in Baseline.Keys)
             if(doc.Get(key)==null)throw new IOException("В ersc_settings.ini от Seamless Co-op 2.0.3 отсутствует "+key+". Восстанови конфигурацию из комплекта 2.0.3.");

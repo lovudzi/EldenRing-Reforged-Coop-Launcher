@@ -7,6 +7,7 @@ internal sealed class InGameOverlay : IDisposable
     private readonly System.Windows.Forms.Timer tick=new(){Interval=32};
     private OverlayWindow? surface;
     private PresentCapture? capture;
+    private Task? endingCapture;
     private OverlayLanLatency? lan;
     private Func<OverlayPing>? tier;
     private string? lanPeer;
@@ -29,16 +30,20 @@ internal sealed class InGameOverlay : IDisposable
     }
     private void Enable() {
         if(tick.Enabled)return;
-        if(useLan)lan=new OverlayLanLatency(lanPeer);
-        keyWasDown=Pressed();tick.Start();
+        tick.Interval=55;keyWasDown=Pressed();tick.Start();
     }
     private void Suspend() {
         tick.Stop();
         surface?.Dispose();surface=null;
-        capture?.Dispose();capture=null;
-        lan?.Dispose();lan=null;
+        ReleaseMeasurements();
         foreground=gameWindow=IntPtr.Zero;gamePid=0;drew=lastTargetCheck=0;
         wantVisible=false;keyWasDown=false;
+    }
+    private void ReleaseMeasurements() {
+        if(capture!=null) {
+            capture.Dispose();endingCapture=capture.Completion;capture=null;
+        }
+        lan?.Dispose();lan=null;drew=0;
     }
     internal void End(){active=false;Suspend();tier=null;lanPeer=null;useLan=false;}
     public void Dispose(){End();tick.Dispose();}
@@ -53,31 +58,43 @@ internal sealed class InGameOverlay : IDisposable
             lastTargetCheck=Stopwatch.GetTimestamp();foreground=fg;
             var pid=Target(fg);
             if(pid!=0) {
-                if(gamePid!=0&&pid!=gamePid){capture?.Dispose();capture=null;}
+                if(gamePid!=0&&pid!=gamePid)ReleaseMeasurements();
                 gamePid=pid;gameWindow=fg;
             }else if(gameWindow!=IntPtr.Zero&&(fg==gameWindow||!IsWindow(gameWindow))) {
-                gameWindow=IntPtr.Zero;gamePid=0;capture?.Dispose();capture=null;
+                gameWindow=IntPtr.Zero;gamePid=0;ReleaseMeasurements();
             }
         }
         bool inGame=fg!=IntPtr.Zero&&fg==gameWindow&&gamePid>0&&!IsIconic(gameWindow);
         if(inGame&&pressed&&!keyWasDown)wantVisible=!wantVisible;
         keyWasDown=pressed;
-        if(!wantVisible) {capture?.Dispose();capture=null;}
         if(!inGame||!wantVisible||!GameBounds(gameWindow,out var bounds)) {
             if(surface?.Visible==true)surface.Hide();
+            ReleaseMeasurements();
+            tick.Interval=55;
             return;
         }
-        capture??=new PresentCapture(gamePid);
+        tick.Interval=32;
+        // Do not start a second capture while the owned previous process is being
+        // stopped (a quick hide/show or focus change can otherwise overlap).
+        if(capture==null && (endingCapture==null||endingCapture.IsCompleted)) {
+            endingCapture=null;capture=new PresentCapture(gamePid);
+        }
         if(surface==null)surface=new OverlayWindow();
+        if(useLan && lan==null)lan=new OverlayLanLatency(lanPeer);
         var now=Stopwatch.GetTimestamp();
         if(!surface.Visible||drew==0||Stopwatch.GetElapsedTime(drew,now).TotalMilliseconds>=250) {
             drew=now;
-            var sample=capture.Snapshot();
+            var sample=capture?.Snapshot()??(Frames:null,Issue:null);
             OverlayPing ping;
             if(lan!=null){var value=lan.Read();ping=new("LAN",value.Count,value.Ms);}
             else ping=tier?.Invoke()??new("",0,null);
             surface.Render(bounds,gameWindow,right,opacity,cap,sample.Frames,sample.Issue,ping);
         }
+    }
+
+    internal static bool ForegroundGameCovers(Rectangle window) {
+        var front=GetForegroundWindow();
+        return Target(front)>0 && GameBounds(front,out var bounds) && bounds.Contains(window);
     }
 
     private static int Target(IntPtr window) {

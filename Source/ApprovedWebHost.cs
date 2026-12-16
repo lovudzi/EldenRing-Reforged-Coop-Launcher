@@ -37,6 +37,51 @@ internal sealed class ApprovedWebHost : UserControl
     private Task? initializing;
     private bool ready;
     private bool failed;
+    private bool economyPause;
+    private bool economyTransition;
+    internal bool EconomyPaused => economyPause || economyTransition;
+
+    // Caller is the UI thread. Hide the controller before suspending; a focus
+    // change while the COM call is pending must never leave the surface blank.
+    internal void SetEconomyPaused(bool paused)
+    {
+        if(IsDisposed || failed || economyPause==paused)return;
+        economyPause=paused;
+        view.Visible=!paused;
+        _=ApplyEconomyAsync();
+    }
+
+    private async Task ApplyEconomyAsync()
+    {
+        if(economyTransition||!ready||IsDisposed||view.CoreWebView2 is not { } core)return;
+        economyTransition=true;
+        try {
+            while(!IsDisposed&&!failed) {
+                bool desired=economyPause;
+                try {
+                    if(desired) {
+                        view.Visible=false;
+                        if(!core.IsSuspended)_=await core.TrySuspendAsync();
+                    } else {
+                        if(core.IsSuspended)core.Resume();
+                        view.Visible=true;
+                    }
+                } catch(Exception e) when(e is InvalidOperationException or System.Runtime.InteropServices.COMException
+                   or System.Runtime.InteropServices.InvalidComObjectException) {
+                    // Older or busy WebView runtimes can decline this optimization.
+                }
+                if(desired==economyPause)break;
+            }
+        }finally{economyTransition=false;}
+        if(!EconomyPaused&&!IsDisposed&&!failed)FlushPending(core);
+    }
+
+    private void FlushPending(CoreWebView2 core)
+    {
+        if(!IsDocument(core.Source))return;
+        foreach(var json in pending.Values)core.PostWebMessageAsJson(json);
+        pending.Clear();
+    }
 
     internal event Action<string, JsonElement>? CommandReceived;
     internal event Action<string>? HostFailed;
@@ -99,8 +144,8 @@ internal sealed class ApprovedWebHost : UserControl
             if (failed || IsDisposed) return;
             ready = true;
             landing.TrySetResult();
-            foreach (var json in pending.Values) core.PostWebMessageAsJson(json);
-            pending.Clear();
+            if (economyPause) _=ApplyEconomyAsync();
+            else FlushPending(core);
         };
         core.Navigate(DocumentUrl);
         await landing.Task.WaitAsync(TimeSpan.FromSeconds(15));
@@ -130,7 +175,7 @@ internal sealed class ApprovedWebHost : UserControl
             return;
         }
         var json = JsonSerializer.Serialize(new { type, state }, JsonOptions);
-        if (!ready || view.CoreWebView2 is not { } core || !IsDocument(core.Source))
+        if (EconomyPaused || !ready || view.CoreWebView2 is not { } core || !IsDocument(core.Source))
         {
             pending[type] = json;
             return;

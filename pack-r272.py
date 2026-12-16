@@ -23,20 +23,20 @@ def tree(names):
                 assert not p.is_symlink() and not (p.suffix in ('.pfx','.key'))
                 if p.suffix=='.pem':assert p.name=='UpdatePublicKey.pem' and 'PRIVATE KEY' not in p.read_text()
                 yield p,rel.as_posix()
-source=release/'EldenRing_R271.0.1_Source.zip'
-pack(source,[*(tree(['Source','ApprovedWeb','deps','Licenses','UpdaterChecks','DiscoveryChecks','ComponentChecks','scripts','docs'])),
-             *((root/n,n) for n in ['.gitignore','README.md','INSTALL.md','build.ps1','verify_bundle.py','package-update.py','CHANGELOG.md','pack-r271.py'])])
+source=release/'EldenRing_R272.0.0_Source.zip'
+pack(source,[*(tree(['Source','ApprovedWeb','deps','Licenses','UpdaterChecks','DiscoveryChecks','ComponentChecks','LaunchChecks','scripts','docs'])),
+             *((root/n,n) for n in ['.gitignore','README.md','INSTALL.md','build.ps1','verify_bundle.py','package-update.py','CHANGELOG.md','pack-r272.py'])])
 if len(sys.argv)>1 and sys.argv[1]=='source':
     print(digest(source));sys.exit()
 exe=root/'publish/EldenRingLauncher.exe'
-patch=release/'Launcher_Update_R271.zip'
-patch270=release/'Launcher_Update_R271_from_R270.zip'
+patch=release/'Launcher_Update_R272.zip'
+patch270=release/'Launcher_Update_R272_from_R270.zip'
 sha=digest(exe)
 assert 'EXE SHA-256: '+sha in (root/'verify.log').read_text()
 assert 'No embedded EasyTier Game' in (root/'verify.log').read_text()
 setup='EldenRingLauncher_Setup.exe'
 shutil.copyfile(exe,release/setup)
-core=release/'EldenRing_R271.0.1_Windows_x64.zip'
+core=release/'EldenRing_R272.0.0_Windows_x64.zip'
 for exe_path,dest in ((exe,core),):
     pack(dest,[(exe_path,setup),(root/'INSTALL.md','INSTALL.md'),*(tree(['Licenses']))],
         [('SHA256-Installer.txt',f'{digest(exe_path)}  {setup}\n')])

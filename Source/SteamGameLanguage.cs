@@ -72,6 +72,20 @@ internal static class SteamGameLanguage
         return Disk.FileOk(file)?file:null;
     }
 
+    // Reading the selected app's Steam setting may help ERSC choose its own
+    // item/menu translations. This never updates Steam or the game.
+    internal static string? ReadConfigured(string game) {
+        try {
+            var file=Manifest(game);
+            if(file is null)return null;
+            var app=Read(Disk.ReadText(file,Max));
+            if(Child(app,"appid")?.Value?.Text!="1245620"||
+                !Is(Child(app,"installdir")?.Value?.Text,Path.GetFileName(Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(Disk.Full(game)))!)))
+                return null;
+            return Child(app,"UserConfig") is {} user?Child(user,"language")?.Value?.Text:null;
+        }catch(Exception e) when(ContentScan.Recoverable(e)){return null;}
+    }
+
     private static readonly object Gate=new();
     internal static SteamLanguageResult Ensure(string? game,Func<bool>? steamRunning=null) {
         lock(Gate)return EnsureCore(game,steamRunning??GameLauncher.SteamRunning);

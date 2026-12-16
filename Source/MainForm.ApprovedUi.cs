@@ -8,9 +8,9 @@ internal sealed partial class MainForm {
     private static readonly string[] ApprovedCommands=[
         "components-status","components-install","components-cancel",
         "init","play","stop","mod","build","source","transport","solo","overlay","net-create","net-join","net-leave",
-        "net-nickname","net-copy","lan-auto","lan-role","lan-ip","sync","diagnostics","character-slots","character-stats","stat.apply","quest-catalog","quest-progress","main-hero","save-sync","mod-folder","fps-preset","ui-tap","ui-hover","ui-tab","ui-modal","ui-startup","ui-volume","ui-sound-pack","ui-preview","panel-opacity","wallpaper-opacity","theme","theme-photo","theme-photo-clear","desktop-shortcut","start-shortcut","taskbar-pin",
+        "net-nickname","net-copy","lan-auto","lan-role","lan-ip","sync","diagnostics","confirm-coop-world","character-slots","character-stats","stat.apply","quest-catalog","quest-progress","main-hero","save-sync","mod-folder","fps-preset","ui-tap","ui-hover","ui-tab","ui-modal","ui-startup","ui-volume","ui-sound-pack","ui-preview","panel-opacity","wallpaper-opacity","theme","theme-photo","theme-photo-clear","desktop-shortcut","start-shortcut","taskbar-pin",
         "voice-edition","minimize","maximize","window-drag","close","paths","pick-path","open-path","browse-path","set-path","choose-path","scan-mods","scan-cancel",
-        "lan-copy","lan-invite","net-check","ui-pref","coop-password","save-delete-character","hero.transfer","save-transfer","save-history","save-restore","confirm-answer","notice-copy","adapt","tray-start","update-local","update-github","update-auto"
+        "lan-copy","lan-invite","net-check","ui-pref","coop-password","save-delete-character","hero.transfer","save-transfer","save-history","save-restore","confirm-answer","notice-copy","adapt","tray-start","update-local","update-github","update-auto","update-full"
     ];
     private ApprovedWebHost? approvedWeb;
     private static readonly Lazy<bool> WebUpdatePin=new(()=>LauncherUpdate.Availability);
@@ -40,6 +40,7 @@ internal sealed partial class MainForm {
             webStateTimer.Tick+=(_,_)=>PublishWeb();
             webStateTimer.Start();
             webReady=true;
+            RefreshWebEconomy();
             _=LoadWebCharacters();
             PublishWeb(force:true);
             host.Focus();
@@ -140,7 +141,7 @@ internal sealed partial class MainForm {
 
     private bool Has(Mods mod)=>config.Enabled.HasFlag(mod);
     private void PublishWeb(bool force=false) {
-        if(closing||!webReady||approvedWeb is not {IsDisposed:false,Visible:true} host)return;
+        if(closing||!webReady||approvedWeb is not {IsDisposed:false,Visible:true,EconomyPaused:false} host)return;
         var d=CurrentLaunch();
         var room=net.RoomSignal;
         var seen=lanDiscovery?.Snapshot()??default;
@@ -157,6 +158,8 @@ internal sealed partial class MainForm {
             source=config.ErrCoopSource switch{ErrCoopSource.InsideReforged=>"err",ErrCoopSource.External=>"ext",_=>"auto"},
             running=knownGameRunning,busy,maximized=WindowState==FormWindowState.Maximized,transport=actual??webTransport??"tier",
             network=d.Network.Tone switch{CardNetworkTone.Connected=>"ready",CardNetworkTone.Waiting=>"search",CardNetworkTone.Missing=>"missing",_=>"idle"},
+            launchSteps=lastTrace?.Steps?.Read().Select(row=>new{label=row.Label,state=row.State}).ToArray(),
+            canConfirmCoopWorld=lastTrace?.Steps?.CanConfirm==true&&knownGameRunning,
             status=statusText,netStatus=d.Network.Text,netDetail=net.WebStatus,
             compatibility=net.WebCompatibility,coopStatus=net.WebCoopStatus,moon=config.AshTheme,hints=config.WebHints,compact=config.WebCompact,
             voiceEdition=(config.SelectedVoiceEdition??ShimonDefault(config)) switch {VoiceEdition.Dub=>"dub",VoiceEdition.VoiceOver=>"voiceover",_=>null},
@@ -174,7 +177,7 @@ internal sealed partial class MainForm {
             uiSounds=config.UiSounds,uiSoundVolume=InterfaceAudioPcm.Volume(config.UiSoundVolume),uiSoundPack=InterfaceAudio.NormalizePack(config.UiSoundPack),
             questProgressEnabled=true,mainHeroStatus=PrincipalSaveSync.Status(config.SyncModSaves,config.MainHero,confirmedMainHero),
             paths=WebPaths(),updatesAvailable=WebUpdatePin.Value,autoLauncherUpdates=config.AutoLauncherUpdates,
-            availableLauncherUpdate=availableLauncherUpdate?.ToString(3),autoUpdateStatus,buildVersion=LauncherUpdate.CurrentVersion.ToString(3),revision=LauncherUpdate.CurrentVersion.Major,lanRulesStatus
+            availableLauncherUpdate=availableLauncherUpdate?.ToString(3),autoUpdateStatus,fullLauncherInstallerAvailable=fullLauncherInstaller is not null,buildVersion=LauncherUpdate.CurrentVersion.ToString(3),revision=LauncherUpdate.CurrentVersion.Major,lanRulesStatus
         };
         string sig=JsonSerializer.Serialize(state);
         if(force||sig!=lastWebState){lastWebState=sig;host.Publish("state",state);}
@@ -225,6 +228,10 @@ internal sealed partial class MainForm {
             if(action is "maximize"){ToggleWindowMaximize();PublishWeb(force:true);return;}
             if(action is "window-drag"){if(webReady)DragWindowFromWeb(config.WebCompact||a=="showcase");return;}
             if(action is "close"){Close();return;}
+            if(action is "confirm-coop-world"){
+                if(lastTrace?.Steps?.CanConfirm==true&&GameLauncher.GameRunning())lastTrace.MarkStep(4);
+                return;
+            }
             if(action is "diagnostics"){
                 var c=config;var trace=lastTrace;
                 var report=await Task.Run(()=>LaunchDiagnostics.Report(c,trace,lifetime.Token),lifetime.Token);
@@ -306,6 +313,7 @@ internal sealed partial class MainForm {
                 case "tray-start":if(!GameLauncher.GameRunning())LauncherTray.Start();break;
                 case "update-local":await WebUpdate(false,value);break;
                 case "update-github":await WebUpdate(true,"");break;
+                case "update-full":OpenFullLauncherInstaller();break;
                 case "update-auto" when Boolean("value",out bool automatic):SetLauncherAutoUpdate(automatic);break;
                 case "lan-copy":WebLanInvite(true,"");break;
                 case "lan-invite":

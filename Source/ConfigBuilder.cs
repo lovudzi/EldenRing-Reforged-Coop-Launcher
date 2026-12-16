@@ -49,16 +49,37 @@ internal sealed class IniDocument
     internal string Pathname => path;
     public IReadOnlyDictionary<string,string> Values => keys.ToDictionary(x=>x.Key,x=>x.Value.Value,StringComparer.OrdinalIgnoreCase);
     public string? Get(string key)=> keys.TryGetValue(key,out var row)?row.Value:null;
-    public void Save(IReadOnlyDictionary<string,string> updates) {
+    public void Save(IReadOnlyDictionary<string,string> updates)=>SaveCore(updates,false);
+    internal void SaveStagedCoop(IReadOnlyDictionary<string,string> updates)=>SaveCore(updates,true);
+    private void SaveCore(IReadOnlyDictionary<string,string> updates,bool stagedCoop) {
         var copy=(string[])lines.Clone();
+        string? addedLocale=null;
         foreach(var pair in updates) {
-            if(!keys.TryGetValue(pair.Key,out var entry))throw new IOException("Параметр отсутствует: "+pair.Key);
             if(pair.Value.Any(char.IsControl)||pair.Value!=pair.Value.Trim())throw new IOException("Недопустимое значение "+pair.Key);
+            if(!keys.TryGetValue(pair.Key,out var entry)) {
+                if(stagedCoop&&pair.Key.Equals("LANGUAGE/mod_language_override",StringComparison.OrdinalIgnoreCase)){
+                    addedLocale=pair.Value;
+                    continue;
+                }
+                throw new IOException("Параметр отсутствует: "+pair.Key);
+            }
             if(entry.Value!=pair.Value)copy[entry.Line]=copy[entry.Line][..(entry.EqualsAt+1)]+" "+pair.Value;
         }
-        if(copy.SequenceEqual(lines))return;
+        if(addedLocale is null&&copy.SequenceEqual(lines))return;
         var output=new StringBuilder();
-        for(int i=0;i<copy.Length;i++) output.Append(copy[i]).Append(separators[i]);
+        var nl=separators.FirstOrDefault(x=>x.Length!=0)??"\r\n";
+        int languageSection=addedLocale is null?-1:Array.FindLastIndex(copy,x=>x.Trim().Equals("[LANGUAGE]",StringComparison.OrdinalIgnoreCase));
+        for(int i=0;i<copy.Length;i++) {
+            output.Append(copy[i]).Append(separators[i]);
+            if(i==languageSection) {
+                if(separators[i].Length==0)output.Append(nl);
+                output.Append("mod_language_override = ").Append(addedLocale).Append(nl);
+            }
+        }
+        if(addedLocale is not null&&languageSection<0) {
+            if(copy.Length!=0&&separators[^1].Length==0)output.Append(nl);
+            output.Append("[LANGUAGE]").Append(nl).Append("mod_language_override = ").Append(addedLocale).Append(nl);
+        }
         Disk.Write(path,output.ToString(),snapshot,bom);
     }
     public static bool PasswordOk(string? value) =>

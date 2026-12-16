@@ -28,7 +28,23 @@ const mime={'.html':'text/html','.js':'application/javascript','.css':'text/css'
   assert.equal(await page.locator('#startup-intro').isVisible(),true);
   assert.equal(await page.locator('body').getAttribute('data-scene'),'morning');
   await page.locator('#startup-intro').waitFor({state:'hidden',timeout:1500});
-  assert.equal(await page.locator('#world-backdrop').getAttribute('src'),'morning.webp');
+  const backdrop=page.locator('#world-backdrop');
+  assert.match(await backdrop.getAttribute('src'),/^w271-light-(0[1-9]|1\d|20)\.webp$/);
+  await page.waitForFunction(()=>{const bg=document.getElementById('world-backdrop');return bg.complete&&bg.naturalWidth>0;});
+  await page.evaluate(()=>window.WallpaperGallery.select('morning','original')&&updateFrame());
+  assert.equal(await backdrop.getAttribute('src'),'morning.webp');
+  await page.evaluate(()=>window.WallpaperGallery.select('morning','random')&&updateFrame());
+  assert.match(await backdrop.getAttribute('src'),/^w271-light-(0[1-9]|1\d|20)\.webp$/);
+  const assertStatusGlass=async()=>{
+   const list=page.locator('.fact-list'),rows=page.locator('.fact-list>.fact');
+   assert.equal(await rows.count(),3);
+   for(const node of [list,...await rows.all()]){
+    assert.deepEqual(await node.evaluate(el=>{const c=getComputedStyle(el);return [c.backgroundColor,c.borderRadius,c.backdropFilter]}),['rgba(0, 0, 0, 0)','0px','none']);
+   }
+   assert.equal(await rows.first().evaluate(el=>getComputedStyle(el).borderBottomWidth),'1px');
+   assert.equal(await rows.last().evaluate(el=>getComputedStyle(el).borderBottomWidth),'0px');
+  };
+  await assertStatusGlass();
   const header=page.locator('#window-topbar'), rect=await header.boundingBox();
   const x=rect.x+rect.width/2,y=rect.y+rect.height/2;
   await page.mouse.dblclick(x,y);
@@ -63,13 +79,15 @@ const mime={'.html':'text/html','.js':'application/javascript','.css':'text/css'
   await page.evaluate(()=>window.host({running:false,theme:'day',themeState:'day',themePhotoUri:'',uiSounds:true,uiSoundVolume:22}));
   assert.match(await page.locator('#theme-caption').innerText(),/День/);
   const day=await header.evaluate(el=>getComputedStyle(el).backgroundImage);
-  const count=()=>page.evaluate(()=>window.posts.filter(x=>x.action==='ui-tap').length);
+  const count=()=>page.evaluate(()=>window.posts.filter(x=>x.action==='ui-tap'||x.action==='ui-tab').length);
   let taps=await count();
   await page.getByRole('link',{name:'Главная',exact:true}).click();
   assert.equal(await count(),++taps);
   await page.locator('#window-max').click();
   assert.equal(await count(),taps);
   await page.evaluate(()=>window.host({theme:'night',themeState:'night'}));
+  assert.match(await backdrop.getAttribute('src'),/^w271-night-(0[1-9]|1\d|20)\.webp$/);
+  await assertStatusGlass();
   assert.notEqual(await header.evaluate(el=>getComputedStyle(el).backgroundImage),day);
   await page.getByRole('link',{name:'Настройки',exact:true}).click();
   assert.equal(await count(),++taps);

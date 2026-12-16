@@ -25,3 +25,11 @@ assert.match(els.get('content').innerHTML,/Ошибка &lt;h1&gt;/);
 host('state',{availableLauncherUpdate:null});
 assert.doesNotMatch(route('home'),/Вышла новая версия/);
 console.log('PASS R271: update banner, escaped metadata, opt-in and opt-out bridge actions.');
+
+host('state',{updatesAvailable:true,availableLauncherUpdate:'272.0.1',fullLauncherInstallerAvailable:true,autoUpdateStatus:'Нужен полный установщик. SHA-256: aabb'});
+assert.match(route('home'),/Скачать полный установщик/);
+assert.match(route('settings'),/SHA-256: aabb/);
+run("handle('update-full')");assert.deepEqual(sent.at(-1),{action:'update-full'});
+host('state',{fullLauncherInstallerAvailable:false});
+assert.doesNotMatch(route('settings'),/Скачать полный установщик/);
+console.log('PASS R272: full installer action offered only when the native host has authenticated a matching asset.');

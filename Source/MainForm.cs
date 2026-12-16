@@ -54,18 +54,22 @@ internal sealed partial class MainForm : FramelessForm
             if(closing||!Visible||Form.ActiveForm!=this)return;
             knownGameRunning=GameActiveForInput();
         };
-        Activated+=(_,_)=>{if(!closing)ApplyEnabled();};
+        Activated+=(_,_)=>{if(!closing){RefreshWebEconomy(forceResume:true);ApplyEnabled();}};
+        Deactivate+=(_,_)=>RefreshWebEconomy();
+        Resize+=(_,_)=>RefreshWebEconomy();
+        VisibleChanged+=(_,_)=>RefreshWebEconomy();
         bool sampling=false;
         watcher.Tick+=async(_,_)=>{
             if(sampling||closing)return;
             sampling=true;
             var snapshot=config;
             try {
-                if(gameQuiet){clock.Sample(true);return;}
+                if(gameQuiet){clock.Sample(true);RefreshWebEconomy();return;}
                 bool active=GameLauncher.GameRunning();
                 clock.Sample(active);
                 bool wasRunning=knownGameRunning;
                 ApplyEnabled(active);
+                RefreshWebEconomy();
                 if(wasRunning&&!active&&webReady)_=LoadWebCharacters();
                 if(busy||active||validating is not null)return;
                 if(steamLanguagePending&&!GameLauncher.SteamRunning()) {
@@ -368,7 +372,7 @@ internal sealed partial class MainForm : FramelessForm
         catch(Exception e){if(!closing)Error(e);}
         finally{
             if(launcherEco){LaunchResourcePolicy.SetEco(false);launcherEco=false;}
-            gameQuiet=false;watcher.Interval=2000;
+            gameQuiet=false;watcher.Interval=2000;RefreshWebEconomy();
             busy=false;if(!closing){ApplyEnabled();if(refresh)ValidateNow();}
         }
     }
@@ -536,7 +540,7 @@ internal sealed partial class MainForm : FramelessForm
     private async Task Play() {
         if(busy||closing)return;
         if(GameLauncher.GameRunning()){SetStatus("Закройте уже запущенную Elden Ring.",true);return;}
-        var trace=new LaunchTrace();lastTrace=trace;
+        var trace=new LaunchTrace{Steps=new LaunchSteps(config.Enabled.HasFlag(Mods.Coop))};lastTrace=trace;
         LaunchFailureView? failure=null;
         bool trade=false;
         await Exclusive("Запуск: определяю режим…",async ct=>{
@@ -575,6 +579,7 @@ internal sealed partial class MainForm : FramelessForm
                 await Task.Run(()=>ErrSessionRecovery.ForConfig(snapshot,trace,ct,deferIfActive:false),ct);
                 stage="Проверка файлов игры и Steam";
                 var repaired=await Task.Run(()=>RepairPlayInputs(snapshot,ct),ct);
+                trace.MarkStep(1);
                 if(!ReferenceEquals(config,saved))throw new IOException("Настройки изменились во время выбора компонентов. Повторите запуск.");
                 if(!ReferenceEquals(repaired,snapshot)) {
                     snapshot=repaired;
@@ -659,6 +664,7 @@ internal sealed partial class MainForm : FramelessForm
                     stage="Self-Check";
                     SetStatus("Запуск: проверяю профиль через ME3…",false);
                     await Me3SelfCheck.Check(ready,trace,ct);
+                    trace.MarkStep(2);
                     stage="Запись настроек модов";
                     if(ready.Stock is null&&ready.Plan.Config.FilesMode!=BuildFiles.Original)await Task.Run(()=>AutoBuilder.ApplySettings(ready.Plan,ct),ct);
                     if(snapshot.Enabled.HasFlag(Mods.Reforged))trace.Add("Reforged: штатные 60 FPS, внешний Unlock FPS не подключён.");
@@ -721,6 +727,7 @@ internal sealed partial class MainForm : FramelessForm
                     SetLaunchFailure(failure);
                 }
             } finally {
+                trace.Steps?.End();
                 launchSelection=null;
                 if(!closing){overlay.End();UpdateAutoLan();RefreshSummary();_=LoadWebCharacters();}
                 if(!closing) {
@@ -774,8 +781,9 @@ internal sealed partial class MainForm : FramelessForm
         try {
             BeginInvoke((Action)(()=>{
                 if(!closing&&busy&&ReferenceEquals(lastTrace,trace)&&GameLauncher.GameRunning()) {
+                    trace.MarkStep(3);
                     if(!gameQuiet){
-                        gameQuiet=true;watcher.Interval=10000;
+                        gameQuiet=true;watcher.Interval=10000;RefreshWebEconomy();
                         if(!config.Enabled.HasFlag(Mods.Coop))launcherEco=LaunchResourcePolicy.SetEco(true);
                         if(launcherEco)trace.Add("EcoQoS включён для лаунчера на время одиночной игры.");
                         if(config.HighGamePriority&&game is not null)

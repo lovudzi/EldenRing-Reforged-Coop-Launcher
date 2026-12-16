@@ -291,7 +291,8 @@ internal sealed partial class MainForm {
         try {
             if(fromGitHub) {
                 await Exclusive("Проверяю GitHub Releases…",async ct=>{
-                    download=await LauncherUpdate.DownloadLatestAsync(ct);
+                    try{download=await LauncherUpdate.DownloadLatestAsync(ct);}
+                    catch(UpdateBaseMismatchException failure){PresentUpdateBaseMismatch(failure);}
                 },refresh:false);
                 if(download is null)return;
                 path=download;
@@ -305,6 +306,9 @@ internal sealed partial class MainForm {
                 prepared=true;
             },refresh:false);
             if(prepared&&!closing)Close();
+        }catch(UpdateBaseMismatchException failure) {
+            string brief=failure.Message+" Этот патч не будет применён. Для полного установщика проверьте обновления на GitHub.";
+            NoticeWeb("Нужен полный установщик",brief);
         }finally{
             if(download is not null)try{File.Delete(download);}catch(IOException){}catch(UnauthorizedAccessException){}
         }

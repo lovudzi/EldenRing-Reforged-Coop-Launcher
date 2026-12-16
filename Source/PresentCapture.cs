@@ -16,6 +16,7 @@ internal sealed class PresentCapture : IDisposable
     private static readonly object Deployment=new();
 
     internal PresentCapture(int pid) => run=Task.Run(()=>Capture(pid,stop.Token));
+    internal Task Completion => run;
     internal (OverlayFrames? Frames,string? Issue) Snapshot() {
         lock(sync)return (updated!=0&&Stopwatch.GetElapsedTime(updated).TotalSeconds<3?frames:null,issue);
     }

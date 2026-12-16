@@ -83,11 +83,12 @@ internal sealed record CleanCoopRuntime(string DirectoryPath,string IniDigest,st
             if(!input.Values.OrderBy(x=>x.Key,StringComparer.OrdinalIgnoreCase)
                 .SequenceEqual(staged.Values.OrderBy(x=>x.Key,StringComparer.OrdinalIgnoreCase)))
                 throw new IOException("Настройки Co-op изменились при подготовке. Повторите запуск.");
-            staged.Save(new Dictionary<string,string>{{"SAVE/save_file_extension","co2"},{"PASSWORD/cooppassword",password!}});
-            // The original already remains untouched; do not retain a redundant plaintext password backup.
-            File.Delete(settings+".bak");
             foreach(string name in LocaleNames(source,ct))
                 Disk.Copy(Path.Combine(source,"locale",name),Path.Combine(target,"locale",name),ct);
+            string locale=Coop203.SelectLocale(plan,staged,Path.Combine(target,"locale"),ct);
+            staged.SaveStagedCoop(new Dictionary<string,string>{{"SAVE/save_file_extension","co2"},{"PASSWORD/cooppassword",password!},{Coop203.LocaleKey,locale}});
+            // The original already remains untouched; do not retain a redundant plaintext password backup.
+            File.Delete(settings+".bak");
             Directory.CreateDirectory(Path.Combine(target,"crashpad"));
             File.Copy(Path.Combine(source,Crashpad),Path.Combine(target,Crashpad),overwrite:false);
             var result=new CleanCoopRuntime(target,ConflictValidator.Hash(settings,ct),SnapshotSidecars(target,ct));
@@ -106,9 +107,8 @@ internal sealed record CleanCoopRuntime(string DirectoryPath,string IniDigest,st
         var doc=new IniDocument(Ini);
         if(doc.Get("SAVE/save_file_extension")!="co2"||!IniDocument.PasswordOk(doc.Get("PASSWORD/cooppassword")))
             throw new IOException("Временный Seamless Co-op должен использовать .co2 и непустой пароль.");
-        var language=doc.Get("LANGUAGE/mod_language_override");
-        if(!string.IsNullOrEmpty(language)&&(!language.All(c=>char.IsAsciiLetterOrDigit(c)||c is '-' or '_')||
-            !LocaleNames(DirectoryPath,ct).Any(n=>n.Equals(language+".json",StringComparison.OrdinalIgnoreCase))))
-            throw new IOException("В INI выбрана локализация Seamless Co-op, которой нет в комплекте. Очистите mod_language_override или восстановите JSON.");
+        var language=doc.Get(Coop203.LocaleKey);
+        if(string.IsNullOrEmpty(language)||language!=Coop203.SelectLocale(Path.Combine(DirectoryPath,"locale"),language,null,ct))
+            throw new IOException("Во временном INI изменён язык Seamless Co-op. Повторите подготовку.");
     }
 }

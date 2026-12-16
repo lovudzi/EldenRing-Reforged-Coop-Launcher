@@ -416,8 +416,17 @@ function fact(glyph,text,extra=''){
 function launcherUpdateBanner(){
  if(typeof S.availableLauncherUpdate!=='string'||!S.availableLauncherUpdate)return '';
  return '<aside class="panel component-offer update-banner gold modal-scan" aria-label="Обновление лаунчера"><div class="component-offer-copy"><h2>Вышла новая версия R'+e(S.availableLauncherUpdate)+'</h2>'+
- '<p class="muted small">'+e(S.autoUpdateStatus||'Нажмите для обновления. Игра и сохранения не затрагиваются.')+'</p></div><div class="row">'+
- button(S.updatesAvailable===false?'Подробнее':'Обновить лаунчер','update-github',{cls:'primary',glyph:'arrow',disabled:locked()})+'</div></aside>';
+ '<p class="muted small" style="overflow-wrap:anywhere">'+e(S.autoUpdateStatus||'Нажмите для обновления. Игра и сохранения не затрагиваются.')+'</p></div><div class="row">'+
+ (S.fullLauncherInstallerAvailable?button('Скачать полный установщик R'+S.availableLauncherUpdate,'update-full',{cls:'primary',glyph:'arrow',disabled:locked()}):
+ button(S.updatesAvailable===false?'Подробнее':'Обновить лаунчер','update-github',{cls:'primary',glyph:'arrow',disabled:locked()}))+'</div></aside>';
+}
+function launchSteps(){
+ const rows=S.launchSteps;
+ if(!Array.isArray(rows)||rows.length!==4)return '';
+ return '<section class="panel compact launch-checklist" aria-label="Этапы запуска"><h3>Этапы запуска</h3><ol>'+rows.map(r=>
+  '<li><span>'+e(r.label)+'</span><strong>'+e(r.state)+'</strong></li>').join('')+'</ol>'+
+  (S.canConfirmCoopWorld?'<p class="muted small">Подтвердите только после того, как увидите напарника в игровом мире.</p>'+button('Подтвердить: друг в мире','confirm-coop-world',{cls:'ghost'}):'')+
+  '</section>';
 }
 function viewHome(){
  const h=selectedHero(),n=networkStatus(),picked=activeSaveSlot();
@@ -431,7 +440,7 @@ function viewHome(){
  '<div class="fact">'+icon('network',17)+'<span>'+e(n.text)+'</span><span class="dot '+n.state+'"></span></div></div>'+
  button('Открыть сборку','go',{arg:'mods',cls:'ghost',glyph:'arrow'})+'</aside></div>'+
  '<div class="home-bottom"><section class="panel compact hero-card"><img class="hero-avatar" src="hero.webp" alt=""><div class="fill"><div class="eyebrow no-rule">ВЫБРАННЫЙ ГЕРОЙ</div><h3>'+characterTip(e(h.name),heroProvenance(h,picked))+mainHeroCrown(h)+'</h3><div class="muted small">'+(h.level?e([heroMeta(h,picked),h.time].filter(Boolean).join(' · ')):'Выберите персонажа')+'</div>'+homeQuestLine(h)+mainHeroControl()+'</div>'+button('К персонажу','go',{arg:'character',cls:'ghost',glyph:'arrow'})+'</section>'+
- '<section class="panel compact"><div class="row"><span class="dot '+n.state+'"></span><h3>'+e(n.text)+'</h3></div><div class="statline"><span>'+e(n.sub)+'</span>'+(!S.mods.coop?'':button('Сеть','go',{arg:'network',cls:'ghost'}))+'</div></section></div>';
+ '<section class="panel compact"><div class="row"><span class="dot '+n.state+'"></span><h3>'+e(n.text)+'</h3></div><div class="statline"><span>'+e(n.sub)+'</span>'+(!S.mods.coop?'':button('Сеть','go',{arg:'network',cls:'ghost'}))+'</div></section></div>'+launchSteps();
 }
 function toggle(label,value,action,arg,tip,locked=false){
  return '<span class="switch-wrap"'+(S.hints&&tip?' data-tip="'+e(locked?(S.running?'Заблокировано во время игры':'Недоступно сейчас'):tip)+'"':'')+'><button type="button" class="switch" role="switch" aria-label="'+e(label)+'" aria-checked="'+value+'" data-action="'+action+'" data-arg="'+e(arg)+'"'+(locked?' disabled':'')+'></button></span>';
@@ -525,7 +534,8 @@ function viewSettings(){
  '<div class="row">'+button('Отчёт о сеансе','open-panel',{glyph:'quest',arg:'settings'})+'</div></section>'+
  '<section class="panel"><div class="panel-head"><div><h2>Обновление</h2><p class="muted small">' +e(S.updatesAvailable===false?'Установка требует ключа издателя.':S.availableLauncherUpdate?'Доступна версия R'+S.availableLauncherUpdate+'.':'Проверьте релизы или выберите архив обновления.')+'</p></div>'+mini('cache')+'</div>'+
  settingRow('Автообновление','Только подписанные пакеты. Перезапуск после 45 секунд без действий, если игра и окна настроек закрыты.',toggle('Автообновление',S.autoLauncherUpdates===true,'update-auto','','Устанавливать подписанные обновления в простое',locked()||S.updatesAvailable===false))+
- (S.autoUpdateStatus?'<p class="muted small" role="status">'+e(S.autoUpdateStatus)+'</p>':'')+'<div class="row">'+button('Обновить из файла','update-local',{glyph:'mods',disabled:locked()})+button('Проверить на GitHub','update-github',{glyph:'arrow',disabled:locked()})+'</div></section></div>';
+ (S.autoUpdateStatus?'<p class="muted small" style="overflow-wrap:anywhere" role="status">'+e(S.autoUpdateStatus)+'</p>':'')+'<div class="row">'+button('Обновить из файла','update-local',{glyph:'mods',disabled:locked()})+button('Проверить на GitHub','update-github',{glyph:'arrow',disabled:locked()})+
+ (S.fullLauncherInstallerAvailable?button('Скачать полный установщик R'+S.availableLauncherUpdate,'update-full',{glyph:'arrow',disabled:locked()}):'')+'</div></section></div>';
 }
 function viewCharacter(){
  const slots=Array.isArray(S.characterSlots)?S.characterSlots:[];
@@ -862,7 +872,7 @@ function handle(action,arg=''){
    window.WallpaperGallery.next(currentPhase());updateFrame();return;
  case 'open-panel':return showPanel(arg);
  case 'notice-copy':return send('notice-copy');
- case 'diagnostics':case 'save-history':return send(action);
+ case 'confirm-coop-world':case 'diagnostics':case 'save-history':return send(action);
  case 'accept-host-confirm':{
    if(!activeConfirm)return;
    const choice=document.getElementById('confirm-choice');
@@ -978,7 +988,7 @@ function handle(action,arg=''){
    send('coop-password','save',pass.value);pass.value='';return;
  }
  case 'coop-password-generate':return send('coop-password','generate');
- case 'scan-mods':case 'adapt':case 'update-github':case 'lan-copy':case 'net-check':case 'sync':return send(action);
+ case 'scan-mods':case 'adapt':case 'update-github':case 'update-full':case 'lan-copy':case 'net-check':case 'sync':return send(action);
  case 'update-local':
    return showDialog('Обновить из файла', '<p>Укажите полный путь к архиву обновления .zip или .elp.</p>'+
     '<label class="field"><span class="field-label">Путь к архиву</span><input id="update-archive" placeholder="C:\\Downloads\\EldenRingLauncher.zip" maxlength="4096" autocomplete="off"></label>'+
@@ -1124,7 +1134,7 @@ function applyState(state){
  if(state.themePhotoUri===null)S.themePhotoUri='';
  if(typeof state.maximized==='boolean')S.maximized=state.maximized;
  if(state.mods)for(const id of Object.keys(mods))if(typeof state.mods[id]==='boolean')S.mods[id]=state.mods[id];
- for(const k of ['build','source','running','busy','discovering','discoverySummary','transport','network','status','hero','overlay','netStatus','lanHosting','nickname','peerCount','ping','roomLink','assetCapability','characterSlots','characterIndexBase','widgetCaps','saveSync','updatesAvailable','autoLauncherUpdates','availableLauncherUpdate','autoUpdateStatus','buildVersion','revision','lanRulesStatus','compatibility','coopStatus','netDetail','lanDiscoveryEnabled','voiceEdition','fpsPreset','moon','hints','compact','activeCharacterSlot','mainHeroStatus','questProgressEnabled','homeQuestProgress','transferTargets']){
+ for(const k of ['build','source','running','busy','discovering','discoverySummary','transport','network','status','hero','overlay','netStatus','lanHosting','nickname','peerCount','ping','roomLink','assetCapability','characterSlots','characterIndexBase','widgetCaps','saveSync','updatesAvailable','autoLauncherUpdates','availableLauncherUpdate','autoUpdateStatus','fullLauncherInstallerAvailable','buildVersion','revision','lanRulesStatus','compatibility','coopStatus','launchSteps','canConfirmCoopWorld','netDetail','lanDiscoveryEnabled','voiceEdition','fpsPreset','moon','hints','compact','activeCharacterSlot','mainHeroStatus','questProgressEnabled','homeQuestProgress','transferTargets']){
    if(Object.hasOwn(state,k))S[k]=state[k];
  }
  if(state.paths&&typeof state.paths==='object'&&!Array.isArray(state.paths))S.paths={...S.paths,...state.paths};

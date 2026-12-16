@@ -7,6 +7,13 @@ namespace EldenRingLauncher;
 internal sealed class LaunchTrace
 {
     internal DateTime BeganUtc { get; }=DateTime.UtcNow;
+    internal LaunchSteps? Steps {get;init;}
+    internal void MarkStep(int step) {
+        if(Steps is {} steps&&steps.Advance(step)) {
+            var row=steps.Read()[step-1];
+            Add(row.Label+": "+row.State+".");
+        }
+    }
     private readonly Queue<string> lines=new();
     private readonly object gate=new();
     private readonly Dictionary<string,string> nativeMap=new(StringComparer.OrdinalIgnoreCase);
@@ -282,7 +289,7 @@ internal static class LaunchDiagnostics
     }
 
     internal static string Report(LauncherConfig c,LaunchTrace? trace,CancellationToken ct) {
-        var b=new StringBuilder("ELDEN RING • ДИАГНОСТИКА ЗАПУСКА R253 EXP\r\n");
+        var b=new StringBuilder("ELDEN RING • ДИАГНОСТИКА ЗАПУСКА R"+typeof(LaunchTrace).Assembly.GetName().Version!.ToString(3)+"\r\n");
         var passwords=new List<string>();
         var recent=trace?.Lines()??[];
         void Line(string name,string? value)=>b.Append(name).Append(": ").AppendLine(value??"(не найдено / не задано)");
@@ -376,6 +383,11 @@ internal static class LaunchDiagnostics
             Line("Результат",plan.Patch is null?"базовая проверка файлов пройдена; результат адаптации см. в последней попытке":"подтверждены контрольные суммы ручного патча");
             if(c.Enabled.HasFlag(Mods.Voice)&&c.Mode==LaunchMode.ModEngine2)
                 Line("Звук","Штатный ME2 2.1 нельзя считать поддерживающим замену звука. Используйте подтверждённый профиль ME3.");
+        });
+        Section("Этапы запуска",()=>{
+            if(trace?.Steps is not {} steps){b.AppendLine("Нет попытки запуска в этом окне.");return;}
+            foreach(var step in steps.Read())Line(step.Label,step.State);
+            if(steps.Coop) b.AppendLine("Поиск ПК, готовность адаптера и совпадение настроек не подтверждают вход в мир.");
         });
         Section("Последняя попытка и использованный профиль",()=>{
             if(trace is null){b.AppendLine("Нет попытки запуска в этом окне.");return;}

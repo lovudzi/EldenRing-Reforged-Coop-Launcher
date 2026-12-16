@@ -111,9 +111,13 @@ internal sealed class ErrOfflineSession : IDisposable
                 var values=new Dictionary<string,string>{{"SAVE/save_file_extension",AutoBuilder.CoopSaveExtension(plan.Config)},{"GAMEPLAY/allow_invaders","0"}};
                 if(!IniDocument.PasswordOk(ini.Get("PASSWORD/cooppassword"))&&AutoBuilder.SteamPassword(plan.Config,originalCoop) is string pw)
                     values["PASSWORD/cooppassword"]=pw;
-                ini.Save(values);
+                string locale=Path.Combine(privateCoop,"locale");
+                Directory.Move(StageCoopDirectory(Path.Combine(originalCoop,"locale"),"locale",ct),locale);
+                values[Coop203.LocaleKey]=Coop203.SelectLocale(plan,ini,locale,ct);
+                ini.SaveStagedCoop(values);
+                File.Delete(iniPath+".bak");
                 IniDocument.ValidateForLaunch(iniPath);
-                Directory.Move(StageCoopDirectory(Path.Combine(originalCoop,"locale"),"locale",ct),Path.Combine(privateCoop,"locale"));
+                trace.Add("Язык текста Seamless Co-op (временный INI): "+values[Coop203.LocaleKey]+". Озвучка SHIMON не изменена.");
                 if(CoopCrashpad(originalCoop) is string crashpad)
                     Directory.Move(StageCoopDirectory(crashpad,"crashpad",ct),Path.Combine(privateCoop,"crashpad"));
                 trace.Add("Оригинальная ersc.dll сохранена байт-в-байт; INI и locale подготовлены рядом только для сеанса.");
@@ -201,9 +205,12 @@ internal sealed class ErrOfflineSession : IDisposable
             values["SAVE/save_file_extension"]=directVoice?AutoBuilder.CoopSaveExtension(plan.Config):"err";
             if(!IniDocument.PasswordOk(ini.Get("PASSWORD/cooppassword"))&&AutoBuilder.SteamPassword(plan.Config,source) is string pw)
                 values["PASSWORD/cooppassword"]=pw;
-            ini.Save(values);
-            IniDocument.ValidateForLaunch(stagedIni);
             stagedLocale=StageCoopDirectory(locale,"locale",ct);
+            values[Coop203.LocaleKey]=Coop203.SelectLocale(plan,ini,stagedLocale,ct);
+            ini.SaveStagedCoop(values);
+            File.Delete(stagedIni+".bak");
+            IniDocument.ValidateForLaunch(stagedIni);
+            trace.Add("Язык текста Seamless Co-op (временный INI): "+values[Coop203.LocaleKey]+". Озвучка SHIMON не изменена.");
             if(crashpad!=null)stagedCrashpad=StageCoopDirectory(crashpad,"crashpad",ct);
             else trace.Add("В выбранной версии Co-op отсутствует crashpad_handler.exe; отчёты о сбоях Co-op могут быть недоступны.");
             trace.Add("Seamless Co-op: "+dll+"; SHA-256 "+sourceHash+"; локализация: "+locale);

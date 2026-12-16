@@ -14,6 +14,14 @@ namespace EldenRingLauncher;
 internal sealed record UpdatePackageInfo(Version BaseVersion, Version TargetVersion, string BaseSha256,
     string TargetSha256, long TargetSize, string Kind, string PayloadSha256, long PayloadSize);
 
+internal sealed record VerifiedUpdateInstaller(Uri Url, Version Version, string Sha256);
+
+internal sealed class UpdateBaseMismatchException(UpdatePackageInfo package, string message) : IOException(message)
+{
+    internal UpdatePackageInfo Package { get; } = package;
+    internal VerifiedUpdateInstaller? Installer { get; set; }
+}
+
 /// <summary>Updates only this launcher's self-contained Windows x64 executable. Never handles game files.</summary>
 internal static class LauncherUpdate
 {
@@ -99,9 +107,19 @@ internal static class LauncherUpdate
                 if (output.Length != size) throw new InvalidDataException("Загрузка обновления была прервана.");
                 output.Flush(true);
             }
-            var update = await Task.Run(() => InspectLocal(path), cancellationToken).ConfigureAwait(false);
-            if (update.TargetVersion.Major != revision || update.TargetVersion != latest)
-                throw new InvalidDataException("Версия в подписи не соответствует тегу релиза GitHub.");
+            try
+            {
+                var update = await Task.Run(() => InspectLocal(path), cancellationToken).ConfigureAwait(false);
+                if (update.TargetVersion.Major != revision || update.TargetVersion != latest)
+                    throw new InvalidDataException("Версия в подписи не соответствует тегу релиза GitHub.");
+            }
+            catch (UpdateBaseMismatchException failure)
+            {
+                if (failure.Package.TargetVersion.Major != revision || failure.Package.TargetVersion != latest)
+                    throw new InvalidDataException("Версия в подписи не соответствует тегу релиза GitHub.");
+                failure.Installer = FindVerifiedInstaller(metadata, failure.Package);
+                throw;
+            }
             return path;
         }
         catch { TryDelete(path); throw; }
@@ -182,6 +200,33 @@ internal static class LauncherUpdate
         }
         if (url is null) throw new InvalidDataException("В последнем релизе GitHub нет подписанного пакета " + stem + ".zip.");
         return (url, size, revision);
+    }
+
+    // GitHub asset metadata alone is not trust: the digest and size must be the exact
+    // target EXE bytes already authenticated by the publisher-signed manifest.
+    internal static VerifiedUpdateInstaller? FindVerifiedInstaller(byte[] bytes, UpdatePackageInfo signed)
+    {
+        using var doc=JsonDocument.Parse(bytes,new JsonDocumentOptions{MaxDepth=20});
+        var r=doc.RootElement;
+        var (tag,_,_,version)=ReleaseTag(r);
+        if(version!=signed.TargetVersion||signed.TargetSize is <256 or >MaxFileBytes||
+            !r.TryGetProperty("assets",out var assets)||assets.ValueKind!=JsonValueKind.Array)return null;
+        const string filename="EldenRingLauncher_Setup.exe";
+        var expected=new Uri("https://github.com/lovudzi/EldenRing-Reforged-Coop-Launcher/releases/download/"+tag+"/"+filename);
+        VerifiedUpdateInstaller? match=null;
+        foreach(var asset in assets.EnumerateArray()) {
+            if(asset.ValueKind!=JsonValueKind.Object||!TextEqual(asset,"name",filename))continue;
+            if(match is not null||!TextEqual(asset,"browser_download_url",expected.AbsoluteUri)||
+                !TextEqual(asset,"state","uploaded")||!asset.TryGetProperty("size",out var size)||
+                size.ValueKind!=JsonValueKind.Number||!size.TryGetInt64(out long length)||length!=signed.TargetSize||
+                !TextEqual(asset,"digest","sha256:"+signed.TargetSha256,StringComparison.OrdinalIgnoreCase))return null;
+            match=new(expected,version,signed.TargetSha256);
+        }
+        return match;
+
+        static bool TextEqual(JsonElement node,string key,string text,StringComparison comparison=StringComparison.Ordinal)
+            =>node.TryGetProperty(key,out var property)&&property.ValueKind==JsonValueKind.String&&
+                string.Equals(property.GetString(),text,comparison);
     }
 
     private static async Task<HttpResponseMessage> GetAssetAsync(HttpClient client, Uri trustedReleaseUrl, CancellationToken ct)
@@ -306,8 +351,8 @@ internal static class LauncherUpdate
             ParseHash(root.GetProperty("baseSha256").GetString()), ParseHash(root.GetProperty("targetSha256").GetString()),
             root.GetProperty("targetSize").GetInt64(), root.GetProperty("kind").GetString() ?? "",
             ParseHash(root.GetProperty("payloadSha256").GetString()), root.GetProperty("payloadSize").GetInt64());
-        if (parsed.BaseVersion != current || parsed.TargetVersion <= parsed.BaseVersion)
-            throw new InvalidDataException("Пакет предназначен для другой версии лаунчера или пытается установить старую версию.");
+        if (parsed.TargetVersion <= current || parsed.TargetVersion <= parsed.BaseVersion)
+            throw new InvalidDataException("Пакет пытается установить текущую или более старую версию.");
         string payloadName = parsed.Kind switch
         { "full" => "launcher.exe", "delta" => "launcher.delta", _ => throw new InvalidDataException("Неизвестный тип обновления.") };
         if (parsed.TargetSize is < 256 or > MaxFileBytes || parsed.PayloadSize is < 1 or > MaxFileBytes ||
@@ -318,6 +363,8 @@ internal static class LauncherUpdate
         using var data = payload.Open();
         if (!HashMatches(data, parsed.PayloadSha256, parsed.PayloadSize))
             throw new InvalidDataException("Контрольная сумма пакета обновления не совпадает.");
+        if(parsed.BaseVersion!=current)
+            throw new UpdateBaseMismatchException(parsed,$"Патч предназначен для R{parsed.BaseVersion.ToString(3)}, а установлена R{current.ToString(3)}.");
         return parsed;
     }
 
@@ -369,7 +416,7 @@ internal static class LauncherUpdate
     private static void CheckBase(Stream original, UpdatePackageInfo update)
     {
         if (original.Length is <= 0 or > MaxFileBytes || !HashMatches(original, update.BaseSha256, original.Length))
-            throw new InvalidDataException("Хеш текущего EXE не совпадает с исходной версией пакета.");
+            throw new UpdateBaseMismatchException(update,"Хеш текущего EXE не совпадает с исходной версией пакета.");
         original.Position = 0;
     }
 

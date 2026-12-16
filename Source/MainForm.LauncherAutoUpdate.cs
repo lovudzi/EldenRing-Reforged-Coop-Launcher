@@ -6,6 +6,24 @@ namespace EldenRingLauncher;
 internal sealed partial class MainForm {
     private Version? availableLauncherUpdate,attemptedAutoLauncherUpdate;
     private string? autoUpdateStatus;
+    private VerifiedUpdateInstaller? fullLauncherInstaller;
+
+    private void PresentUpdateBaseMismatch(UpdateBaseMismatchException failure) {
+        fullLauncherInstaller=failure.Installer;
+        if(fullLauncherInstaller is {} installer) {
+            availableLauncherUpdate=installer.Version;
+            autoUpdateStatus=failure.Message+" Скачайте полный установщик. После скачивания проверьте SHA-256 и запустите файл вручную: "+installer.Sha256;
+        }else autoUpdateStatus=failure.Message+" Проверьте обновления на GitHub или установите полный релиз вручную.";
+        if(!closing)PublishWeb(force:true);
+    }
+
+    private void OpenFullLauncherInstaller() {
+        if(WebLocked()||fullLauncherInstaller is not {} installer||
+            installer.Version<=LauncherUpdate.CurrentVersion)return;
+        // Exact URL from the authenticated release check; WebView never provides a URL.
+        using var browser=System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(
+            installer.Url.AbsoluteUri){UseShellExecute=true});
+    }
     private bool manualLauncherUpdate,autoUpdatesStartupComplete;
     private long autoUpdateStartTick;
 
@@ -50,7 +68,10 @@ internal sealed partial class MainForm {
                 try {
                     Version? latest=await LauncherUpdate.LatestVersionAsync(ct);
                     availableLauncherUpdate=latest is not null&&latest>LauncherUpdate.CurrentVersion?latest:null;
-                    attemptedAutoLauncherUpdate=null;
+                    if(fullLauncherInstaller is not null&&fullLauncherInstaller.Version!=availableLauncherUpdate) {
+                        fullLauncherInstaller=null;autoUpdateStatus=null;
+                    }
+                    attemptedAutoLauncherUpdate=fullLauncherInstaller?.Version;
                     if(!closing)PublishWeb(force:true);
                 }catch(Exception e) when(!ct.IsCancellationRequested&&UpdateProbeError(e)) {
                     // A blocked GitHub or malformed release must never block normal startup.
@@ -98,6 +119,8 @@ internal sealed partial class MainForm {
                 if(!closing)PublishWeb();
                 await Task.Delay(TimeSpan.FromSeconds(15),ct);
             }
+        }catch(UpdateBaseMismatchException failure) when(!ct.IsCancellationRequested) {
+            PresentUpdateBaseMismatch(failure);
         }catch(Exception e) when(!ct.IsCancellationRequested&&UpdateProbeError(e)) {
             autoUpdateStatus="Автообновление не применено: "+e.Message;
             if(!closing)PublishWeb(force:true);

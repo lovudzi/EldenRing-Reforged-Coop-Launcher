@@ -172,6 +172,7 @@ internal static class GameLauncher
                 if(run.CoopRuntime is {} runtime) {
                     runtime.Verify(ct);
                     trace.Add("Co-op без Reforged: одна проверенная ersc.dll 2.0.3, временный INI (.co2), locale и crashpad; исходные файлы не изменены.");
+                    trace.Add("Язык текста Seamless Co-op (временный INI): "+new IniDocument(runtime.Ini).Get(Coop203.LocaleKey)+". Озвучка SHIMON не изменена.");
                     await Prove(run.EffectiveRegulation,runtime.Dll,runtime.Ini);
                 }
             }else {
@@ -206,6 +207,7 @@ internal static class GameLauncher
                 trace.Add("Обычный Co-op: изолированная Game, штатные ersc_launcher.exe и Steam API; проверенный runtime .co2.");
                 await Prove(Path.Combine(preparedStandard.Session.GameDirectory,"regulation.bin"),preparedStandard.Runtime.Dll,preparedStandard.Runtime.Ini);
                 preparedStandard.Runtime.Verify(ct);
+                trace.Add("Язык текста Seamless Co-op (временный INI): "+new IniDocument(preparedStandard.Runtime.Ini).Get(Coop203.LocaleKey)+". Озвучка SHIMON не изменена.");
             }
             using var lan=current.Config.ExperimentalLan?LanStage.Prepare(current.Game,current.Config.LanPeer,ct,current.Config.CheckedLanAccount):null;
             using var lanFirewall=lan!=null&&System.Net.IPAddress.TryParse(current.Config.LanPeer,out var peer)&&LanStage.LocalFor(peer) is {} local

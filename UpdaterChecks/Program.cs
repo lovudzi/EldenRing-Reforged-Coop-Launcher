@@ -174,4 +174,40 @@ Reject(()=>LauncherUpdate.ReleaseRevision(Release(owner+"R265/Launcher_Update_R2
 Expect(LauncherUpdate.FullReleaseVersion(Release(owner+"v265.0.1/Launcher_Update_R265.zip","v265.0.1"))==new Version(265,0,1,0),"patch-release version retains build number");
 Expect(LauncherUpdate.FindReleaseAsset(Release(owner+"v265.0.1/Launcher_Update_R265.zip","v265.0.1")).Revision==265,"patch release asset uses same R number");
 Reject(()=>LauncherUpdate.FindReleaseAsset(Release(owner+"v265.00.1/Launcher_Update_R265.zip","v265.00.1")),"noncanonical patch release version");
+var otherBase=new Version(263,0,0,0);
+bool correctClassification=false;
+using(var mismatch=Package(delta:true))
+try{Inspect(mismatch,otherBase);}
+catch(UpdateBaseMismatchException e){correctClassification=e.Package.BaseVersion==v1&&e.Package.TargetSha256==Hash(target);}
+Expect(correctClassification,"signed delta mismatch exposes authenticated target metadata");
+correctClassification=false;
+using(var corruptMismatch=Package(tamper:true,delta:true))
+try{Inspect(corruptMismatch,otherBase);}
+catch(InvalidDataException){correctClassification=true;}
+Expect(correctClassification,"damaged delta cannot activate installer fallback");
+
+var expectedVersion=new Version(265,0,0,0);
+var installerPath=owner+"v265.0.0/EldenRingLauncher_Setup.exe";
+var signedTarget=new UpdatePackageInfo(v1,expectedVersion,Hash(original),Hash(target),target.Length,"delta",Hash(target),1);
+byte[] InstallerMetadata(string? url=null,string? digest=null,int? size=null,bool duplicate=false,
+    string tag="v265.0.0",string state="uploaded",bool omitDigest=false) {
+    var asset=new Dictionary<string,object>{
+        ["name"]="EldenRingLauncher_Setup.exe",["browser_download_url"]=url??installerPath,
+        ["state"]=state,["size"]=size??target.Length
+    };
+    if(!omitDigest)asset["digest"]=digest??"sha256:"+Hash(target).ToLowerInvariant();
+    return JsonSerializer.SerializeToUtf8Bytes(new{tag_name=tag,draft=false,prerelease=false,
+        assets=duplicate?new[]{asset,asset}:new[]{asset}});
+}
+Expect(LauncherUpdate.FindVerifiedInstaller(InstallerMetadata(),signedTarget)?.Url.AbsoluteUri==installerPath,
+    "only official full installer matching publisher-signed target is offered");
+Expect(LauncherUpdate.FindVerifiedInstaller(InstallerMetadata(url:"https://github.com/other/project/releases/download/v265.0.0/EldenRingLauncher_Setup.exe"),signedTarget)==null,
+    "installer URL from a different repository rejected");
+Expect(LauncherUpdate.FindVerifiedInstaller(InstallerMetadata(digest:"sha256:"+Hash(original)),signedTarget)==null,
+    "installer SHA-256 not bound to signed target rejected");
+Expect(LauncherUpdate.FindVerifiedInstaller(InstallerMetadata(size:511),signedTarget)==null,"installer with wrong size rejected");
+Expect(LauncherUpdate.FindVerifiedInstaller(InstallerMetadata(duplicate:true),signedTarget)==null,"duplicate installer assets rejected");
+Expect(LauncherUpdate.FindVerifiedInstaller(InstallerMetadata(tag:"v265.0.1"),signedTarget)==null,"installer release with mismatched version rejected");
+Expect(LauncherUpdate.FindVerifiedInstaller(InstallerMetadata(state:"new"),signedTarget)==null,"installer not fully uploaded rejected");
+Expect(LauncherUpdate.FindVerifiedInstaller(InstallerMetadata(omitDigest:true),signedTarget)==null,"installer without digest rejected");
 Console.WriteLine($"Passed {passed} updater checks.");
