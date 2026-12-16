@@ -36,7 +36,7 @@ internal static partial class DependencyBootstrap {
             new("gbe","gbe_fork (экспериментальный офлайн-LAN)",false,gbe?"ready":"missing",gbe?"Библиотека совпадает с закреплённым SHA-256.":"Нужен только для экспериментальной локальной игры без Steam-сети.")
         ];
         bool missing=items.Any(x=>x.Status!="ready");
-        bool networkMissing=!pcap||!easy||!gbe;
+        bool networkMissing=!pcap||!easy;
         return new(missing?"missing":"ready",items,missing?"Некоторые компоненты не установлены.":"Компоненты найдены и проверены.",networkMissing);
     }
 
@@ -48,7 +48,7 @@ internal static partial class DependencyBootstrap {
         return service!=null&&Disk.FileOk(Path.Combine(folder,"wpcap.dll"))&&Disk.FileOk(Path.Combine(folder,"Packet.dll"));
     }
 
-    internal static async Task<DependencyState> InstallAsync(LauncherConfig config,Action<DependencyState>? progress,CancellationToken ct) {
+    internal static async Task<DependencyState> InstallAsync(LauncherConfig config,string scope,Action<DependencyState>? progress,CancellationToken ct) {
         if(!OperatingSystem.IsWindows())throw new PlatformNotSupportedException("Компоненты устанавливаются только на Windows x64.");
         await Gate.WaitAsync(ct).ConfigureAwait(false);
         string? fpsPath=null;
@@ -58,38 +58,61 @@ internal static partial class DependencyBootstrap {
             try{await run().ConfigureAwait(false);}
             catch(Exception e) when(ContentScan.Recoverable(e)||e is HttpRequestException or
                 System.ComponentModel.Win32Exception or InvalidOperationException or CryptographicException or System.Security.SecurityException or System.Text.Json.JsonException or KeyNotFoundException) {
-                errors[id]=e is System.ComponentModel.Win32Exception {NativeErrorCode:1223}?"Установка отменена в Windows.":e.Message;
+                errors[id]=WindowsAntivirusBlock(e)
+                    ?id=="gbe"?"Защита Windows заблокировала архив офлайн-LAN. Не отключайте защиту. Для игры через интернет выберите EasyTier Game."
+                    :"Защита Windows заблокировала файл. Установка остановлена; не добавляйте исключение."
+                    :e is System.ComponentModel.Win32Exception {NativeErrorCode:1223}?"Установка отменена в Windows.":e.Message;
             }
         }
         try {
-            await Step("webview",()=>InstallWebView(ct)).ConfigureAwait(false);
-            Report("Проверяю EasyTier Game…");
-            await Step("easytier",async ()=>{
-                if(TierBundle.FindInstalled(ct)==null&&await Components.Ensure(Components.TierGame,null,null,true,ct).ConfigureAwait(false)==null)
-                    throw new IOException("EasyTier Game не установлен.");
-            });
-            if(!LanEngine.Installed(ct)) {
-                Report("Проверяю официальный архив gbe_fork…");
+            if(scope is "core" or "all") {
+                await Step("webview",()=>InstallWebView(ct)).ConfigureAwait(false);
+                Report("Проверяю EasyTier Game…");
+                await Step("easytier",async ()=>{
+                    if(TierBundle.FindInstalled(ct)==null&&await Components.Ensure(Components.TierGame,null,null,true,ct).ConfigureAwait(false)==null)
+                        throw new IOException("EasyTier Game не установлен.");
+                });
+            }
+            if(scope is "core" or "npcap" or "all") {
+                await Step("npcap",async ()=>{
+                    if(NpcapInstalled())return;
+                    Report("Скачиваю Npcap; подтвердите установку в официальном окне Windows.");
+                    await InstallNpcap(ct).ConfigureAwait(false);
+                }).ConfigureAwait(false);
+            }
+            if((scope is "gbe" or "all")&&!LanEngine.Installed(ct)) {
+                Report("Скачиваю и проверяю официальный архив gbe_fork…");
                 await Step("gbe",()=>InstallGbe(ct)).ConfigureAwait(false);
             }
-            await Step("npcap",async ()=>{
-                if(NpcapInstalled())return;
-                Report("Скачиваю Npcap; подтвердите установку в официальном окне Windows.");
-                await InstallNpcap(ct).ConfigureAwait(false);
-            }).ConfigureAwait(false);
-            await Step("fps",async ()=>{
-                if(InstalledFps(config)!=null)return;
-                Report("Проверяю официальный выпуск UnlockTheFps…");
-                using var expiry=CancellationTokenSource.CreateLinkedTokenSource(ct);
-                expiry.CancelAfter(TimeSpan.FromMinutes(3));
-                try{fpsPath=await InstallFps(expiry.Token).ConfigureAwait(false);}
-                catch(OperationCanceledException) when(!ct.IsCancellationRequested){throw new IOException("Сервер UnlockTheFps не ответил вовремя.");}
-            }).ConfigureAwait(false);
+            if(scope is "fps" or "all") {
+                await Step("fps",async ()=>{
+                    if(InstalledFps(config)!=null)return;
+                    Report("Проверяю официальный выпуск UnlockTheFps…");
+                    using var expiry=CancellationTokenSource.CreateLinkedTokenSource(ct);
+                    expiry.CancelAfter(TimeSpan.FromMinutes(3));
+                    try{fpsPath=await InstallFps(expiry.Token).ConfigureAwait(false);}
+                    catch(OperationCanceledException) when(!ct.IsCancellationRequested){throw new IOException("Сервер UnlockTheFps не ответил вовремя.");}
+                }).ConfigureAwait(false);
+            }
             var state=Probe(fpsPath!=null?config with {Fps=fpsPath}:config,ct) with {InstalledFpsPath=fpsPath};
-            if(errors.Count==0)return state;
+            if(errors.Count==0) {
+                bool optionalRemaining=state.Items.Any(x=>!x.Required&&x.Status!="ready");
+                bool coreReady=state.Items.All(x=>!x.Required||x.Status=="ready");
+                return state with {Message=coreReady&&optionalRemaining
+                    ?"Основные компоненты готовы. Офлайн-LAN и UnlockTheFps устанавливаются отдельно."
+                    :"Проверка выбранных компонентов завершена."};
+            }
             return new DependencyState("error",state.Items.Select(x=>errors.TryGetValue(x.Id,out string? issue)?x with {Status="error",Detail=issue}:x).ToArray(),
                 "Не все компоненты установлены. Подробности ниже.",state.Offer) {InstalledFpsPath=fpsPath};
         }finally{Gate.Release();}
+    }
+
+    internal static bool WindowsAntivirusBlock(Exception e) {
+        for(Exception? error=e;error!=null;error=error.InnerException) {
+            if(error is System.ComponentModel.Win32Exception {NativeErrorCode:225 or 226})return true;
+            if(unchecked((uint)error.HResult) is 0x800700E1 or 0x800700E2)return true;
+        }
+        return false;
     }
 
     private static async Task InstallNpcap(CancellationToken ct) {

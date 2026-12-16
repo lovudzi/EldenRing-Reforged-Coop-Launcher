@@ -6,11 +6,11 @@ namespace EldenRingLauncher;
 
 internal sealed partial class MainForm {
     private static readonly string[] ApprovedCommands=[
-        "components-status","components-install",
+        "components-status","components-install","components-cancel",
         "init","play","stop","mod","build","source","transport","solo","overlay","net-create","net-join","net-leave",
-        "net-nickname","net-copy","lan-auto","lan-role","lan-ip","sync","diagnostics","character-slots","character-stats","stat.apply","quest-catalog","quest-progress","main-hero","save-sync","mod-folder","fps-preset","ui-tap","ui-startup","ui-volume","ui-preview","panel-opacity","theme","theme-photo","theme-photo-clear","desktop-shortcut","start-shortcut","taskbar-pin",
+        "net-nickname","net-copy","lan-auto","lan-role","lan-ip","sync","diagnostics","character-slots","character-stats","stat.apply","quest-catalog","quest-progress","main-hero","save-sync","mod-folder","fps-preset","ui-tap","ui-hover","ui-tab","ui-modal","ui-startup","ui-volume","ui-sound-pack","ui-preview","panel-opacity","theme","theme-photo","theme-photo-clear","desktop-shortcut","start-shortcut","taskbar-pin",
         "voice-edition","minimize","maximize","window-drag","close","paths","pick-path","open-path","browse-path","set-path","choose-path","scan-mods","scan-cancel",
-        "lan-copy","lan-invite","net-check","ui-pref","coop-password","save-delete-character","hero.transfer","save-transfer","save-history","save-restore","confirm-answer","notice-copy","adapt","update-local","update-github"
+        "lan-copy","lan-invite","net-check","ui-pref","coop-password","save-delete-character","hero.transfer","save-transfer","save-history","save-restore","confirm-answer","notice-copy","adapt","tray-start","update-local","update-github","update-auto"
     ];
     private ApprovedWebHost? approvedWeb;
     private static readonly Lazy<bool> WebUpdatePin=new(()=>LauncherUpdate.Availability);
@@ -171,9 +171,10 @@ internal sealed partial class MainForm {
             overlayRight=config.OverlayRight,overlayOpacity=config.OverlayOpacity,assetCapability="local",
             theme=ThemeMode,themeState=currentScene,themePhotoUri,startupAnimation=config.StartupAnimation,
             panelOpacity=AppearancePolicy.PanelOpacity(config.PanelOpacity),
-            uiSounds=config.UiSounds,uiSoundVolume=InterfaceAudioPcm.Volume(config.UiSoundVolume),
+            uiSounds=config.UiSounds,uiSoundVolume=InterfaceAudioPcm.Volume(config.UiSoundVolume),uiSoundPack=InterfaceAudio.NormalizePack(config.UiSoundPack),
             questProgressEnabled=true,mainHeroStatus=PrincipalSaveSync.Status(config.SyncModSaves,config.MainHero,confirmedMainHero),
-            paths=WebPaths(),updatesAvailable=WebUpdatePin.Value,revision=typeof(MainForm).Assembly.GetName().Version?.Major??264,lanRulesStatus
+            paths=WebPaths(),updatesAvailable=WebUpdatePin.Value,autoLauncherUpdates=config.AutoLauncherUpdates,
+            availableLauncherUpdate=availableLauncherUpdate?.ToString(3),autoUpdateStatus,revision=typeof(MainForm).Assembly.GetName().Version?.Major??264,lanRulesStatus
         };
         string sig=JsonSerializer.Serialize(state);
         if(force||sig!=lastWebState){lastWebState=sig;host.Publish("state",state);}
@@ -195,7 +196,12 @@ internal sealed partial class MainForm {
         string a=String("arg"),value=String("value",action is "browse-path" or "set-path" or "choose-path" or "update-local"?4096:180);
         try {
             if(action=="scan-cancel"){discoveryCancellation?.Cancel();return;}
-            if(action=="ui-tap"){PlayInterfaceSound(InterfaceCue.Tap);return;}
+            if(action is "ui-tap" or "ui-hover" or "ui-tab" or "ui-modal") {
+                PlayInterfaceSound(action switch {
+                    "ui-hover"=>InterfaceCue.Hover,"ui-tab"=>InterfaceCue.Tab,"ui-modal"=>InterfaceCue.Modal,_=>InterfaceCue.Tap
+                });
+                return;
+            }
             if(action=="ui-startup") {
                 if(webReady&&config.StartupAnimation&&!startupCuePlayed) {
                     startupCuePlayed=true;
@@ -204,7 +210,8 @@ internal sealed partial class MainForm {
                 return;
             }
             if(action is "components-status"){await WebCheckDependencies();return;}
-            if(action is "components-install"){await WebInstallDependencies();return;}
+            if(action is "components-cancel"){dependencyCancellation?.Cancel();return;}
+            if(action is "components-install"){await WebInstallDependencies(a);return;}
             if(action is "init"){if(!dependencyProbeStarted){dependencyProbeStarted=true;_ = WebCheckDependencies();}PublishWeb(force:true);if(webPromptDisplay is {} prompt)approvedWeb?.Publish("confirm",prompt);return;}
             if(action=="confirm-answer") {
                 int candidate=0;
@@ -216,7 +223,7 @@ internal sealed partial class MainForm {
             if(action=="notice-copy"){if(webNotice is {Length:>0} notice)Clipboard.SetText(notice);return;}
             if(action is "minimize"){WindowState=FormWindowState.Minimized;return;}
             if(action is "maximize"){ToggleWindowMaximize();PublishWeb(force:true);return;}
-            if(action is "window-drag"){if(webReady)DragWindowFromWeb(config.WebCompact);return;}
+            if(action is "window-drag"){if(webReady)DragWindowFromWeb(config.WebCompact||a=="showcase");return;}
             if(action is "close"){Close();return;}
             if(action is "diagnostics"){
                 var c=config;var trace=lastTrace;
@@ -247,6 +254,13 @@ internal sealed partial class MainForm {
             switch(action){
                 case "open-path":WebOpenPath(a);break;
                 case "theme":SelectTheme(value);break;
+                case "ui-sound-pack":
+                    if((value is InterfaceAudio.Relic or InterfaceAudio.Parchment)&&value!=config.UiSoundPack){
+                        var audioConfig=config with {UiSoundPack=value};
+                        ConfigStore.Save(audioConfig);config=audioConfig;
+                        interfaceAudio.Stop();
+                    }
+                    break;
                 case "ui-volume":
                     if(message.TryGetProperty("value",out var gain)&&gain.ValueKind==JsonValueKind.Number&&
                        gain.TryGetInt32(out int volume)&&volume is >=0 and <=100) {
@@ -263,7 +277,10 @@ internal sealed partial class MainForm {
                     }
                     break;
                 case "ui-preview":
-                    var cue=a switch {"tap"=>InterfaceCue.Tap,"startup"=>InterfaceCue.Startup,"confirm"=>InterfaceCue.Confirm,_=>(InterfaceCue?)null};
+                    var cue=a switch {
+                        "tap"=>InterfaceCue.Tap,"startup"=>InterfaceCue.Startup,"confirm"=>InterfaceCue.Confirm,
+                        "hover"=>InterfaceCue.Hover,"tab"=>InterfaceCue.Tab,"modal"=>InterfaceCue.Modal,_=>(InterfaceCue?)null
+                    };
                     if(cue is {} sample)PlayInterfaceSound(sample);
                     break;
                 case "theme-photo":await ChooseThemePhoto();break;
@@ -279,8 +296,10 @@ internal sealed partial class MainForm {
                 case "choose-path":await WebChoosePath(a,value,true);break;
                 case "scan-mods":await Scan(allLocalDrives:true);approvedWeb?.Publish("paths",WebPaths());break;
                 case "adapt":await Adapt();break;
+                case "tray-start":if(!GameLauncher.GameRunning())LauncherTray.Start();break;
                 case "update-local":await WebUpdate(false,value);break;
                 case "update-github":await WebUpdate(true,"");break;
+                case "update-auto" when Boolean("value",out bool automatic):SetLauncherAutoUpdate(automatic);break;
                 case "lan-copy":WebLanInvite(true,"");break;
                 case "lan-invite":
                     if(net.EasyTierSelected)await net.WebDisconnect();

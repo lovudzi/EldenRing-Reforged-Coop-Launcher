@@ -12,7 +12,7 @@ const {chromium}=require('playwright');
   });
   await page.goto(pathToFileURL(join(__dirname,'index.html')).href);
   const dependency=page.locator('.component-offer');
-  const install=()=>page.getByRole('button',{name:'Установить недостающие компоненты',exact:true});
+  const install=()=>page.getByRole('button',{name:/^(Подготовить онлайн-сеть|Установить недостающие компоненты)$/});
   const sent=()=>page.evaluate(()=>window.posts.filter(x=>/^components-/.test(x.action)));
   await page.evaluate(()=>window.host({theme:'day',themeState:'day',components:{phase:'checking',offer:false,
     items:[{id:'npcap',name:'Npcap',status:'checking'}]}}));
@@ -23,7 +23,7 @@ const {chromium}=require('playwright');
   assert.equal(await page.getByRole('button',{name:'Играть'}).isEnabled(),true);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth===document.documentElement.clientWidth),true);
   await install().click();
-  assert.deepEqual(await sent(),[{action:'components-install'}]);
+  assert.deepEqual(await sent(),[{action:'components-install',arg:'core'}]);
   assert.equal(await page.getByRole('button',{name:'Подготовка…',exact:true}).isDisabled(),true);
   await page.evaluate(()=>window.host({components:{phase:'consent',offer:true,message:'Ожидается подтверждение в Windows',items:[{id:'npcap',name:'Npcap',status:'consent'}]}}));
   assert.equal(await dependency.getByRole('status').innerText(),'Ожидается подтверждение в Windows');
@@ -35,13 +35,13 @@ const {chromium}=require('playwright');
   await page.evaluate(()=>window.host({components:{phase:'error',offer:true,message:'Ошибка загрузки',items:[{id:'npcap',name:'Npcap',status:'error'}]}}));
   assert.match(await page.locator('.component-settings').getByRole('status').innerText(),/Ошибка загрузки/);
   await install().click();
-  assert.deepEqual(await sent(),[{action:'components-install'},{action:'components-install'}]);
+  assert.deepEqual(await sent(),[{action:'components-install',arg:'core'},{action:'components-install',arg:'core'}]);
   await page.evaluate(()=>window.host({components:{phase:'ready',offer:false,items:[{id:'npcap',name:'Npcap',status:'installed'}]}}));
   assert.match(await page.locator('.component-settings').innerText(),/Установлен/);
   await page.getByRole('link',{name:'Главная',exact:true}).click();
   assert.equal(await dependency.isVisible(),false);
   await page.close();
-  console.log('PASS R269 Chromium',width+'×'+height, 'optional setup, explicit consent action, pending/error/retry/verified states, no width overflow');
+  console.log('PASS R271 Chromium',width+'×'+height, 'optional setup, explicit consent action, pending/error/retry/verified states, no width overflow');
  }
  }finally{await browser.close();}
 })().catch(err=>{console.error(err);process.exit(1)});

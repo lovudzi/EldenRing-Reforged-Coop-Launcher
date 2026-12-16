@@ -47,8 +47,10 @@ public sealed record LauncherConfig
     public bool OverlayRight { get; init; } = true;
     public int OverlayOpacity { get; init; } = 78;
     public bool OverlayUseInsert { get; init; }
+    public bool AutoLauncherUpdates { get; init; }
     public bool UiSounds { get; init; }=true;
     public int UiSoundVolume { get; init; }=InterfaceAudioPcm.DefaultVolume;
+    public string UiSoundPack { get; init; }=InterfaceAudio.Relic;
     public bool SyncModSaves { get; init; }
     public PrincipalCharacter? MainHero { get; init; }
     public bool HighGamePriority { get; init; }

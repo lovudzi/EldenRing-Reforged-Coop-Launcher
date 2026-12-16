@@ -8,7 +8,7 @@ const css=readFileSync(join(__dirname,'style.css'),'utf8');
 const native=readFileSync(join(__dirname,'..','Source','MainForm.ApprovedUi.cs'),'utf8');
 assert.match(css,/animation:intro-dissolve \.76s/);
 assert.match(css,/\.startup-intro\{background:radial-gradient\(ellipse at center,var\(--scene-tone\),var\(--scene-crest\) 80%\)\}/);
-assert.match(native,/"ui-tap","ui-startup","ui-volume"/);
+assert.match(native,/"ui-startup","ui-volume"/);
 assert.match(native,/if\(webReady&&config\.StartupAnimation&&!startupCuePlayed\)/);
 function setup(state={},reduced=false){
  const listeners={},intro={hidden:true,addEventListener(key,cb){listeners[key]=cb;}};

@@ -35,8 +35,8 @@ internal sealed partial class MainForm {
 
     private void PlayInterfaceSound(InterfaceCue cue) {
         if(!webReady||closing||!config.UiSounds||knownGameRunning||GameActiveForInput())return;
-        if(cue==InterfaceCue.Tap&&busy)return;
-        interfaceAudio.Play(cue,InterfaceAudioPcm.Volume(config.UiSoundVolume));
+        if(busy&&(cue is InterfaceCue.Tap or InterfaceCue.Hover or InterfaceCue.Tab))return;
+        interfaceAudio.Play(cue,InterfaceAudioPcm.Volume(config.UiSoundVolume),config.UiSoundPack);
     }
     private void CheckConnectionSound(bool connected) {
         long now=Environment.TickCount64;

@@ -48,14 +48,41 @@ const bridge=window.chrome?.webview;
 const S={
  page:'home',mods:{err:false,coop:false,voice:false,quest:false,fps:false},build:'original',source:'auto',
  running:false,busy:false,connected:false,transport:'tier',network:'idle',peerCount:0,ip:'',autoScan:false,role:'host',
- overlay:false,corner:'right',opacity:82,key:'Shift + F2',shown:false,compact:false,moon:false,hints:true,maximized:false,theme:'clock',themeState:null,windowsDark:null,startupAnimation:null,panelOpacity:88,themePhotoUri:'',uiSounds:false,uiSoundVolume:15,
+ overlay:false,corner:'right',opacity:82,key:'Shift + F2',shown:false,compact:false,moon:false,hints:true,maximized:false,theme:'clock',themeState:null,windowsDark:null,startupAnimation:null,panelOpacity:88,themePhotoUri:'',uiSounds:false,uiSoundVolume:15,uiSoundPack:'relic',
  hero:null,characters:null,status:'',netStatus:'',roomLink:'',assetCapability:{},paths:{},charView:0,quests:null,stats:null,statDraft:null,questProgress:null,homeQuestProgress:null
 };
 const main=document.getElementById('content'),toastEl=document.getElementById('toast'),dialog=document.getElementById('dialog'),picker=document.getElementById('path-picker');
 const $=(id)=>document.getElementById(id);
+function readGlassPref(key){try{return window.localStorage.getItem('erd-glass:'+key)==='1';}catch{return false;}}
+const glassPrefs={chronicle:readGlassPref('chronicle'),quiet:readGlassPref('quiet')};
+function toggleGlassPref(key,value){
+ glassPrefs[key]=typeof value==='boolean'?value:!glassPrefs[key];
+ try{window.localStorage.setItem('erd-glass:'+key,glassPrefs[key]?'1':'0');}catch{}
+ render();
+}
+let glassFrame=0;
+main.addEventListener?.('pointermove',ev=>{
+ if(S.running||glassPrefs.quiet||ev.pointerType!=='mouse'||glassFrame||window.matchMedia?.('(prefers-reduced-motion: reduce)').matches||!window.requestAnimationFrame)return;
+ const rect=main.getBoundingClientRect();if(!rect.width||!rect.height)return;
+ const x=Math.max(0,Math.min(100,Math.round((ev.clientX-rect.left)*100/rect.width/4)*4));
+ const y=Math.max(0,Math.min(100,Math.round((ev.clientY-rect.top)*100/rect.height/4)*4));
+ glassFrame=window.requestAnimationFrame(()=>{
+  glassFrame=0;if(S.running||glassPrefs.quiet)return;
+  document.body.style.setProperty('--gloss-x',x+'%');document.body.style.setProperty('--gloss-y',y+'%');
+ });
+},{passive:true});
+let scrollGlassFrame=0;
+main.addEventListener?.('scroll',()=>{
+ if(S.running||glassPrefs.quiet||scrollGlassFrame||window.matchMedia?.('(prefers-reduced-motion: reduce)').matches||!window.requestAnimationFrame)return;
+ scrollGlassFrame=window.requestAnimationFrame(()=>{
+  scrollGlassFrame=0;if(S.running||glassPrefs.quiet)return;
+  document.body.style.setProperty('--gloss-scroll',Math.max(0,Math.min(16,Math.floor(main.scrollTop/45)))+'%');
+ });
+},{passive:true});
 let toastTimer, toastText='', pathDialog='', pickerKey='', pickerRequest=0;
 let transferTarget='', homeQuestRequest='';
 let pickerState=null, panel='', activeConfirm=false, transferDraft=null, backupEntries=[];
+const soundPackNames={relic:'Реликвия · мягкое золото',parchment:'Пергамент · приглушённый щелчок'};
 const themeNames={day:'Светлая тема',night:'Тёмная тема',windows:'Синхронизация с Windows',clock:'По времени суток'};
 const sceneNames={morning:'Утро',day:'День',evening:'Вечер',night:'Ночь'};
 const systemDark=window.matchMedia?.('(prefers-color-scheme: dark)');
@@ -85,6 +112,7 @@ function previewPanelOpacity(v){
 }
 function updateFrame(){
  const phase=currentPhase(), photo=customThemePhoto(), backdrop=$('world-backdrop'), root=document.body;
+ const scene=!photo&&!S.running&&S.connected?window.WallpaperGallery?.pick(phase):null;
  const max=$('window-max');
  max.innerHTML=icon(S.maximized?'restore':'maximize',15);
  max.title=S.maximized?'Восстановить окно':'Развернуть';
@@ -98,10 +126,10 @@ function updateFrame(){
    backdrop.hidden=true;
    backdrop.removeAttribute?.('src');
  }else{
-   const next=photo||phase+'.webp';
+   const next=photo||scene?.file||phase+'.webp';
    if(backdrop.getAttribute?.('src')!==next){
      backdrop.onerror=()=>{if(backdrop.getAttribute?.('src')!==next)return;
-       if(photo){backdrop.onerror=null;backdrop.setAttribute('src',phase+'.webp');}
+       if(photo||scene){backdrop.onerror=null;backdrop.setAttribute('src',phase+'.webp');}
        else backdrop.hidden=true;
      };
      backdrop.hidden=false;
@@ -111,7 +139,18 @@ function updateFrame(){
  root.classList.toggle('window-maximized',S.maximized===true);
  themePreviewKey=phase+'|'+photo;
  const caption=$('theme-caption');
- if(caption)caption.textContent=photo?'Фон: ваша фотография':'Фон: '+sceneNames[phase];
+ if(caption)caption.textContent=photo?'Фон: ваша фотография':'Фон: '+sceneNames[phase]+(scene?' · '+scene.label:'');
+ const mode=$('wallpaper-collection'), label=$('wallpaper-collection-label');
+ if(mode&&label&&window.WallpaperGallery){
+   mode.value=window.WallpaperGallery.value(phase);
+   label.textContent='Коллекция · '+(window.WallpaperGallery.family(phase)==='night'?'тёмная тема':'светлая тема');
+ }
+}
+let lastHoveredSoundKey=null,lastHoverSoundAt=-Infinity;
+const modalUiActions=new Set(['show-paths','shortcuts','open-panel','prepare-transfer','prepare-restore','pick-path','update-local','transfer-hero']);
+function canPlayUi(){return S.uiSounds===true&&S.uiSoundVolume>0&&!S.running&&S.connected;}
+function modalSound(){
+ if(canPlayUi())send('ui-modal');
 }
 let introShown=false;
 function maybeShowIntro(){
@@ -127,10 +166,23 @@ function maybeShowIntro(){
  // Fallback when animations are canceled by a system setting or a stalled renderer.
  window.setTimeout(()=>{intro.hidden=true;},820);
 }
+function gallerySettings(photo){
+ const library=window.WallpaperGallery, phase=currentPhase();
+ if(!library)return '';
+ const mode=library.value(phase), group=library.family(phase);
+ const options=[['random','Случайный при открытии'],['original','Исходный фон текущей темы'],
+  ...library.names.map((name,i)=>[String(i+1).padStart(2,'0'),name])];
+ return '<label class="field modal-scan"><span id="wallpaper-collection-label" class="field-label">Коллекция · '+(group==='night'?'тёмная тема':'светлая тема')+'</span>'+
+  '<select id="wallpaper-collection" data-input="wallpaper-collection"'+(photo||locked()?' disabled':'')+'>'+
+  options.map(([key,label])=>'<option value="'+key+'"'+(key===mode?' selected':'')+'>'+e(label)+'</option>').join('')+
+  '</select></label><div class="row modal-scan">'+button('Следующий фон','wallpaper-next',{glyph:'arrow',disabled:!!photo||locked()})+
+  '</div>'+(photo?'<p class="muted small">Сейчас выбран личный фон. Чтобы листать коллекцию, сначала нажмите «Стандартный фон».</p>':'');
+}
 function themeSettings(){
  const photo=customThemePhoto();
  return '<label class="field"><span class="field-label">Тема лаунчера</span><select data-input="theme"'+(locked()?' disabled':'')+'>'+
  Object.entries(themeNames).map(([v,label])=>'<option value="'+v+'"'+(S.theme===v?' selected':'')+'>'+label+'</option>').join('')+'</select></label>'+
+ gallerySettings(photo)+
  settingRow('Анимация при запуске','Короткое появление эмблемы при запуске',toggle('Анимация при запуске',S.startupAnimation===true,'startup-animation','','При запуске лаунчера',locked()))+
  '<label class="field modal-scan"><span id="panel-opacity-label" class="field-label">Непрозрачность панелей · '+S.panelOpacity+'%</span>'+
  '<input data-input="panel-opacity" type="range" min="45" max="100" step="1" value="'+S.panelOpacity+'"'+(locked()?' disabled':'')+'></label>'+
@@ -167,9 +219,9 @@ function componentOffer(){
  if(!data||S.running||hideComponentOffer||data.offer!==true||['ready','installed','unknown'].includes(componentPhase(data)))return '';
  const running=componentWorking(data);
  return '<aside class="panel component-offer modal-scan" aria-label="Подготовка сети"><div class="component-offer-copy"><h2>Подготовка сети</h2>'+
- '<p class="muted small">Дополнительные компоненты нужны только для сетевых возможностей. Соло-игра доступна без них.</p>'+
+ '<p class="muted small">Проверить компоненты для игры через интернет. Офлайн-LAN устанавливается отдельно в настройках.</p>'+
  (data.message?'<p class="muted small" role="status">'+e(data.message)+'</p>':'')+'</div><div class="row">'+
- button(running?'Подготовка…':'Установить недостающие компоненты','components-install',{cls:'primary',glyph:'shield',disabled:!componentCanInstall(data)})+
+ button(running?'Подготовка…':'Подготовить онлайн-сеть','components-install',{arg:'core',cls:'primary',glyph:'shield',disabled:!componentCanInstall(data)})+
  button('Подробнее','go',{arg:'settings',cls:'ghost'})+button('Не сейчас','components-dismiss',{cls:'ghost',disabled:running})+'</div></aside>';
 }
 function componentSettings(){
@@ -186,7 +238,9 @@ function componentSettings(){
  '<div class="row modal-scan" role="status" aria-live="polite">'+componentBadge(work&&!['checking','downloading','verifying','installing','consent'].includes(phase)?'pending':phase)+
  (data?.message?'<p class="muted small component-message">'+e(data.message)+'</p>':'')+'</div>'+
  '<p class="muted small modal-scan">Если нужен Npcap, откроется его официальный установщик. Windows может запросить ваше подтверждение.</p>'+
- '<div class="row modal-scan">'+button(work?'Подготовка…':'Установить недостающие компоненты','components-install',{cls:'primary',glyph:'shield',disabled:!componentCanInstall(data)})+
+ '<div class="row modal-scan">'+button(work?'Подготовка…':'Установить недостающие компоненты','components-install',{arg:'core',cls:'primary',glyph:'shield',disabled:!componentCanInstall(data)})+
+ (phase==='installing'?button('Остановить загрузку','components-cancel',{cls:'ghost',glyph:'arrow'}):
+ [['npcap','Установить Npcap'],['gbe','Установить офлайн-LAN'],['fps','Установить UnlockTheFps']].filter(([id])=>data?.items?.some(x=>x.id===id&&x.status!=='ready')).map(([id,label])=>button(label,'components-install',{arg:id,cls:'ghost',glyph:'shield',disabled:!componentCanInstall(data)})).join(''))+
  (data?.canRefresh!==false?button('Проверить ещё раз','components-status',{cls:'ghost',glyph:'eye',disabled:locked()||work}):'')+'</div></section>';
 }
 const locked=()=>!S.connected||S.running||S.busy;
@@ -329,9 +383,15 @@ function networkStatus(){
 function fact(glyph,text,extra=''){
  return '<div class="fact">'+icon(glyph,17)+'<span>'+e(text)+'</span><span class="f-state">'+e(extra)+'</span></div>';
 }
+function launcherUpdateBanner(){
+ if(typeof S.availableLauncherUpdate!=='string'||!S.availableLauncherUpdate)return '';
+ return '<aside class="panel component-offer update-banner gold modal-scan" aria-label="Обновление лаунчера"><div class="component-offer-copy"><h2>Вышла новая версия R'+e(S.availableLauncherUpdate)+'</h2>'+
+ '<p class="muted small">'+e(S.autoUpdateStatus||'Нажмите для обновления. Игра и сохранения не затрагиваются.')+'</p></div><div class="row">'+
+ button(S.updatesAvailable===false?'Подробнее':'Обновить лаунчер','update-github',{cls:'primary',glyph:'arrow',disabled:locked()})+'</div></aside>';
+}
 function viewHome(){
  const h=selectedHero(),n=networkStatus(),picked=activeSaveSlot();
- return componentOffer()+'<div class="hero-layout"><section class="scene" aria-label="Баннер Междуземья"><span class="scene-index">ТВОЁ ПРИКЛЮЧЕНИЕ</span>'+
+ return launcherUpdateBanner()+componentOffer()+'<div class="hero-layout"><section class="scene" aria-label="Баннер Междуземья"><span class="scene-index">ТВОЁ ПРИКЛЮЧЕНИЕ</span>'+
  '<div class="scene-content"><div class="eyebrow">ЛАУНЧЕР МЕЖДУЗЕМЬЯ</div><h1>Междуземье ждёт</h1><p class="lead">Твой герой. Твоя сборка. Мир готов, когда готов ты.</p>'+
  '<div class="row">'+button(S.running?'Игра запущена':S.busy?'Подготовка…':'Играть','play',{cls:'primary large',glyph:'play',disabled:locked()})+
  '<small>'+e(S.running?'Игра запущена':S.mods.coop?'Кооперативный режим':'Одиночный режим')+'</small></div></div></section>'+
@@ -413,22 +473,29 @@ function viewSettings(){
  settingRow('Игра','Elden Ring',button('Папки','show-paths',{arg:'folders',glyph:'mods'}))+settingRow('Моды','Штатные каталоги сборки',button('Параметры','show-paths',{arg:'parameters',glyph:'settings'}))+scanActions()+'</section>'+
  '<section class="panel gold"><div class="panel-head"><h2>Оформление</h2>'+mini('star')+'</div>'+
  themeSettings()+
+ '<div class="field modal-scan"><span class="field-label">Вид лаунчера</span><div class="segmented large-segment" role="group" aria-label="Вид лаунчера">'+
+ ['classic','showcase'].map(key=>'<button type="button" aria-pressed="'+(glassPrefs.chronicle===(key==='showcase'))+'" data-action="glass-chronicle" data-arg="'+key+'">'+(key==='classic'?'Классический':'Компактный / Витринный')+'</button>').join('')+'</div></div>'+
+ settingRow('Уменьшить эффекты','Убрать размытие, отражения и полупрозрачность',toggle('Уменьшить эффекты',glassPrefs.quiet,'glass-quiet','','Выключить эффекты стекла'))+
  settingRow('Холодный акцент','Переключить тёплое золото на лунный оттенок',toggle('Холодный акцент',S.moon,'moon','','Переключить палитру'))+
  settingRow('Подсказки к тумблерам','Показывать сочетание при наведении',toggle('Подсказки к тумблерам',S.hints,'hints','','Подсказки горячих клавиш'))+
  settingRow('Компактная навигация','Показывать только значки вкладок',toggle('Компактная навигация',S.compact,'compact','','Компактный вид'))+'</section>'+
  '<section class="panel"><div class="panel-head"><div><h2>Звуки интерфейса</h2><p class="muted small">Тихий отклик на кнопки лаунчера. Во время игры выключен.</p></div>'+mini('voice')+'</div>'+
  settingRow('Звуковые эффекты панели','Навигация, основные кнопки и переключатели',toggle('Звуковые эффекты панели',S.uiSounds===true,'toggle-ui-sounds','','Звуки только в лаунчере',locked()))+
+ '<label class="field modal-scan"><span class="field-label">Набор звуков</span><select data-input="ui-sound-pack"'+(locked()||!S.uiSounds?' disabled':'')+'>'+
+ Object.entries(soundPackNames).map(([v,label])=>'<option value="'+v+'"'+(S.uiSoundPack===v?' selected':'')+'>'+label+'</option>').join('')+'</select></label>'+
  '<label class="field modal-scan"><span id="ui-volume-label" class="field-label">Громкость звуков лаунчера · '+S.uiSoundVolume+'%</span>'+
  '<input data-input="ui-volume" type="range" min="0" max="100" step="1" value="'+S.uiSoundVolume+'"'+(locked()||!S.uiSounds?' disabled':'')+'></label>'+
- '<div class="row modal-scan">'+[['Запуск','startup'],['Клик','tap'],['Подтверждение','confirm']].map(([label,arg])=>
+ '<div class="row modal-scan">'+[['Запуск','startup'],['Клик','tap'],['Вкладка','tab'],['Окно','modal'],['Наведение','hover'],['Подтверждение','confirm']].map(([label,arg])=>
  button(label,'ui-preview',{arg,glyph:'voice',disabled:locked()||!S.uiSounds||!S.uiSoundVolume})).join('')+'</div></section>'+
  '<section class="panel"><div class="panel-head"><h2>Ярлыки Windows</h2>'+mini('screen')+'</div>'+
  '<div class="row">'+button('На рабочий стол','desktop-shortcut',{glyph:'plus',disabled:locked()})+
  button('В меню «Пуск»','start-shortcut',{glyph:'plus',disabled:locked()})+
- button('Закрепить на панели задач','taskbar-pin',{glyph:'info',disabled:locked()})+'</div></section>'+
+ button('Закрепить на панели задач','taskbar-pin',{glyph:'info',disabled:locked()})+button('Открыть помощник панели','tray-start',{glyph:'screen',disabled:locked()})+'</div><p class="muted small">Помощник работает в трее. Автозапуск можно включить через его меню.</p></section>'+
  '<section class="panel"><div class="panel-head"><h2>Диагностика</h2>'+mini('info')+'</div>'+
  '<div class="row">'+button('Отчёт о сеансе','open-panel',{glyph:'quest',arg:'settings'})+'</div></section>'+
- '<section class="panel"><div class="panel-head"><div><h2>Обновление</h2><p class="muted small">' +e(S.updatesAvailable===false?'Установка требует ключа издателя.':'Проверьте релизы или выберите архив обновления.')+'</p></div>'+mini('cache')+'</div><div class="row">'+button('Обновить из файла','update-local',{glyph:'mods',disabled:locked()})+button('Проверить на GitHub','update-github',{glyph:'arrow',disabled:locked()})+'</div></section></div>';
+ '<section class="panel"><div class="panel-head"><div><h2>Обновление</h2><p class="muted small">' +e(S.updatesAvailable===false?'Установка требует ключа издателя.':S.availableLauncherUpdate?'Доступна версия R'+S.availableLauncherUpdate+'.':'Проверьте релизы или выберите архив обновления.')+'</p></div>'+mini('cache')+'</div>'+
+ settingRow('Автообновление','Только подписанные пакеты. Перезапуск после 45 секунд без действий, если игра и окна настроек закрыты.',toggle('Автообновление',S.autoLauncherUpdates===true,'update-auto','','Устанавливать подписанные обновления в простое',locked()||S.updatesAvailable===false))+
+ (S.autoUpdateStatus?'<p class="muted small" role="status">'+e(S.autoUpdateStatus)+'</p>':'')+'<div class="row">'+button('Обновить из файла','update-local',{glyph:'mods',disabled:locked()})+button('Проверить на GitHub','update-github',{glyph:'arrow',disabled:locked()})+'</div></section></div>';
 }
 function viewCharacter(){
  const slots=Array.isArray(S.characterSlots)?S.characterSlots:[];
@@ -503,7 +570,9 @@ function render({scroll=false}={}){
  const previous=document.activeElement;const action=previous?.dataset.action,arg=previous?.dataset.arg;
  const charA=previous?.dataset.char,charV=previous?.dataset.arg;
  const input=previous?.dataset.input,selection=input==='invite'?[previous.selectionStart,previous.selectionEnd]:null;
+ const previousScroll=main.scrollTop;
  document.body.classList.toggle('moon',S.moon);document.body.classList.toggle('compact-demo',S.compact);
+ document.body.classList.toggle('alt-chronicle',glassPrefs.chronicle);document.body.classList.toggle('effects-quiet',glassPrefs.quiet);
  $('nav').innerHTML=nav.map(([key,title,short,glyph])=>'<a href="#'+key+'" class="nav-link '+(S.page===key?'active':'')+'" aria-label="'+title+'"'+(S.page===key?' aria-current="page"':'')+'>'+icon(glyph,19)+'<span class="nav-full">'+title+'</span><span class="nav-short">'+short+'</span></a>').join('');
  $('crumb').textContent=nav.find(x=>x[0]===S.page)?.[1]||'Главная';
  $('size-button').setAttribute('aria-pressed',String(S.compact));
@@ -518,7 +587,8 @@ function render({scroll=false}={}){
  const n=networkStatus();
  $('footer-status').innerHTML='<span class="dot '+(S.running?'amber':n.state)+'"></span> &nbsp;'+e(S.status||(S.running?'Игра запущена · переключатели сборки заблокированы':n.text));
  renderOverlay();
- if(scroll){window.scrollTo(0,0);main.focus({preventScroll:true});}
+ if(!scroll)main.scrollTop=previousScroll;
+ if(scroll){main.scrollTop=0;main.focus({preventScroll:true});}
  else if(input){
    for(const el of main.querySelectorAll('[data-input]'))if(el.dataset.input===input&&!el.disabled){el.focus({preventScroll:true});if(selection)el.setSelectionRange(...selection);break;}
  }
@@ -583,16 +653,18 @@ function renderPicker(){
  (x?.truncated?notice('Показана часть папок. Откройте более узкий каталог.'): '')+'<div role="status" class="modal-toast" hidden></div>'+
  '<div class="row modal-actions">'+(!candidates&&validPath?button('Выбрать эту папку','set-path',{arg:x.current,cls:'primary',disabled:locked()}):'')+
  '<button type="button" class="button ghost" data-action="close-picker" aria-label="Назад, Q">Назад <kbd>[Q]</kbd></button></div>';
- if(!picker.open)picker.showModal();
+ if(!picker.open){picker.showModal();modalSound();}
  drawToast();
 }
 picker.addEventListener('close',()=>{if(!picker.open){pickerKey='';pickerState=null;pickerRequest=0;drawToast();}});
 function showDialog(title,body,{preservePaths=false,preservePanel=false}={}){
  if(!preservePaths)pathDialog='';
  if(!preservePanel)panel='';
+ const opened=!dialog.open, nextTitle=title!==$('modal-title')?.textContent;
  $('dialog-body').innerHTML='<h2 id="modal-title">'+e(title)+'</h2>'+body+'<div role="status" class="modal-toast" hidden></div>'+
  '<div class="row modal-actions"><button type="button" class="button ghost" data-action="close-dialog" aria-label="Закрыть, Q">Закрыть <kbd>[Q]</kbd></button></div>';
- if(!dialog.open)dialog.showModal();
+ if(opened)dialog.showModal();
+ if(opened||nextTitle)modalSound();
  drawToast();
 }
 dialog.addEventListener('close',()=>{if(!dialog.open){pathDialog='';panel='';transferDraft=null;if(activeConfirm){activeConfirm=false;send('confirm-answer','cancel');}drawToast();}});
@@ -725,10 +797,11 @@ function handle(action,arg=''){
  case 'scan-cancel':return send(action);
  case 'components-dismiss':hideComponentOffer=true;return render();
  case 'components-status':if(!locked()&&!componentWorking(componentInfo())&&componentInfo()?.canRefresh!==false)send(action);return;
+ case 'components-cancel':return send(action);
  case 'components-install':
    if(componentCanInstall(componentInfo())){
      componentInstallSent=true;
-     send(action);return render();
+     send(action,arg||'core');return render();
    }
    return;
  case 'minimize':case 'maximize':case 'close':return send(action);
@@ -740,6 +813,11 @@ function handle(action,arg=''){
    pathDialog=arg;drawPaths();return send('paths');
  case 'shortcuts':return showKeys();
  case 'compact':case 'moon':case 'hints':return setFramePref(action);
+ case 'glass-chronicle':return toggleGlassPref('chronicle',arg==='showcase'?true:arg==='classic'?false:undefined);
+ case 'glass-quiet':return toggleGlassPref('quiet');
+ case 'wallpaper-next':
+   if(locked()||customThemePhoto()||!window.WallpaperGallery)return;
+   window.WallpaperGallery.next(currentPhase());updateFrame();return;
  case 'open-panel':return showPanel(arg);
  case 'notice-copy':return send('notice-copy');
  case 'diagnostics':case 'save-history':return send(action);
@@ -821,9 +899,10 @@ function handle(action,arg=''){
  switch(action){
  case 'play':return send('play');
  case 'startup-animation':return send('ui-pref','startup',S.startupAnimation!==true);
- case 'ui-preview':if(['startup','tap','confirm'].includes(arg)&&S.uiSounds&&S.uiSoundVolume>0)return send('ui-preview',arg);return;
+ case 'ui-preview':if(['startup','tap','confirm','hover','modal','tab'].includes(arg)&&S.uiSounds&&S.uiSoundVolume>0)return send('ui-preview',arg);return;
+ case 'update-auto':return send(action,'',S.autoLauncherUpdates!==true);
  case 'toggle-ui-sounds':return send('ui-pref','sounds',S.uiSounds!==true);
- case 'theme-photo':case 'theme-photo-clear':case 'desktop-shortcut':case 'start-shortcut':case 'taskbar-pin':return send(action);
+ case 'theme-photo':case 'theme-photo-clear':case 'desktop-shortcut':case 'start-shortcut':case 'taskbar-pin':case 'tray-start':return send(action);
  case 'main-hero':{
    const slot=S.characterSlots?.find(x=>x.slot===S.charSlot);
    if(S.saveSync!==true||!slot||isSteamSlot(slot.slot)||!isActiveCharacter(slot,S.charIndex))return;
@@ -884,13 +963,29 @@ function handle(action,arg=''){
  }
  }
 }
+// Mouse movement, rather than pointer-enter on DOM replacements, prevents
+// state refreshes from playing hover sounds under a stationary cursor.
+document.addEventListener('pointermove',ev=>{
+ if(!ev.isTrusted||ev.pointerType!=='mouse'||ev.buttons!==0||!canPlayUi()||locked())return;
+ const control=ev.target.closest('#nav a.nav-link,button[data-action],button[data-char]');
+ const available=control&&!control.disabled&&control.getAttribute('aria-disabled')!=='true'&&
+  !control.closest('.window-controls')&&control.dataset.action!=='toggle-ui-sounds';
+ const key=available?(control.getAttribute('href')||[control.dataset.action,control.dataset.char,control.dataset.arg].join(':')):null;
+ if(key===lastHoveredSoundKey)return;
+ lastHoveredSoundKey=key;
+ const now=performance.now();
+ if(key!==null&&now-lastHoverSoundAt>=330){lastHoverSoundAt=now;send('ui-hover');}
+},{passive:true});
+document.documentElement.addEventListener('pointerleave',()=>{lastHoveredSoundKey=null;},{passive:true});
 document.addEventListener('click',ev=>{
  const btn=ev.target.closest('button[data-action]');
  const navLink=ev.target.closest('#nav a.nav-link');
  if(btn?.disabled)return;
- const quiet=S.uiSounds!==true||S.uiSoundVolume===0||S.running||!S.connected;
  const soundButton=btn&&btn.dataset.action!=='toggle-ui-sounds'&&!btn.classList.contains('window-button')&&btn.matches('.button.primary,.switch');
- if(ev.isTrusted&&!quiet&&!ev.defaultPrevented&&(navLink||soundButton))send('ui-tap');
+ if(ev.isTrusted&&!ev.defaultPrevented&&canPlayUi()){
+  if(navLink&&navLink.getAttribute('aria-current')!=='page')send('ui-tab');
+  else if(soundButton&&!modalUiActions.has(btn.dataset.action))send('ui-tap');
+ }
  if(btn)handle(btn.dataset.action,btn.dataset.arg);
 });
 document.addEventListener('change',ev=>{
@@ -902,8 +997,10 @@ document.addEventListener('change',ev=>{
    $('transfer-target')?.focus({preventScroll:true});
    return;
  }
+ if(tag==='ui-sound-pack'&&Object.hasOwn(soundPackNames,el.value))return send('ui-sound-pack',undefined,el.value);
  if(tag==='ui-volume'){const v=Number(el.value);if(Number.isInteger(v)&&v>=0&&v<=100)return send('ui-volume',undefined,v);}
  if(tag==='panel-opacity'){const value=Number(el.value);if(validPanelOpacity(value))return send('panel-opacity',undefined,value);}
+ if(tag==='wallpaper-collection'&&window.WallpaperGallery?.select(currentPhase(),el.value)){updateFrame();return;}
  if(tag==='theme'&&Object.hasOwn(themeNames,el.value))return send('theme',el.value,el.value);
  if(tag==='voice-edition'&&['dub','voiceover'].includes(el.value))send('voice-edition',undefined,el.value);
  if(tag==='nickname'&&el.value.trim())send('net-nickname',undefined,el.value.trim());
@@ -950,6 +1047,7 @@ function applyState(state){
  const previousPaths=JSON.stringify(S.paths);
  const previousLock=locked();
  const wasInstallSent=componentInstallSent;
+ const priorLauncherUpdate=S.availableLauncherUpdate;
  S.connected=true;
  if(Object.hasOwn(state,'components')){
    S.components=state.components;
@@ -961,13 +1059,14 @@ function applyState(state){
  if(typeof state.startupAnimation==='boolean')S.startupAnimation=state.startupAnimation;
  if(validPanelOpacity(state.panelOpacity))S.panelOpacity=state.panelOpacity;
  if(typeof state.uiSounds==='boolean')S.uiSounds=state.uiSounds;
+ if(Object.hasOwn(soundPackNames,state.uiSoundPack))S.uiSoundPack=state.uiSoundPack;
  if(Number.isInteger(state.uiSoundVolume)&&state.uiSoundVolume>=0&&state.uiSoundVolume<=100)S.uiSoundVolume=state.uiSoundVolume;
  if(typeof state.windowsDark==='boolean')S.windowsDark=state.windowsDark;
  if(typeof state.themePhotoUri==='string')S.themePhotoUri=state.themePhotoUri;
  if(state.themePhotoUri===null)S.themePhotoUri='';
  if(typeof state.maximized==='boolean')S.maximized=state.maximized;
  if(state.mods)for(const id of Object.keys(mods))if(typeof state.mods[id]==='boolean')S.mods[id]=state.mods[id];
- for(const k of ['build','source','running','busy','discovering','discoverySummary','transport','network','status','hero','overlay','netStatus','lanHosting','nickname','peerCount','ping','roomLink','assetCapability','characterSlots','characterIndexBase','widgetCaps','saveSync','updatesAvailable','revision','lanRulesStatus','compatibility','coopStatus','netDetail','lanDiscoveryEnabled','voiceEdition','fpsPreset','moon','hints','compact','activeCharacterSlot','mainHeroStatus','questProgressEnabled','homeQuestProgress','transferTargets']){
+ for(const k of ['build','source','running','busy','discovering','discoverySummary','transport','network','status','hero','overlay','netStatus','lanHosting','nickname','peerCount','ping','roomLink','assetCapability','characterSlots','characterIndexBase','widgetCaps','saveSync','updatesAvailable','autoLauncherUpdates','availableLauncherUpdate','autoUpdateStatus','revision','lanRulesStatus','compatibility','coopStatus','netDetail','lanDiscoveryEnabled','voiceEdition','fpsPreset','moon','hints','compact','activeCharacterSlot','mainHeroStatus','questProgressEnabled','homeQuestProgress','transferTargets']){
    if(Object.hasOwn(state,k))S[k]=state[k];
  }
  if(state.paths&&typeof state.paths==='object'&&!Array.isArray(state.paths))S.paths={...S.paths,...state.paths};
@@ -989,6 +1088,7 @@ function applyState(state){
    }
  }else homeQuestRequest='';
  if(JSON.stringify(S)!==before||wasInstallSent!==componentInstallSent)render();
+ if(S.availableLauncherUpdate&&S.availableLauncherUpdate!==priorLauncherUpdate)notify('Вышла новая версия лаунчера R'+S.availableLauncherUpdate+'.');
  if(dialog.open&&pathDialog&&(JSON.stringify(S.paths)!==previousPaths||previousLock!==locked()))drawPaths();
  refreshPanel();
 }
@@ -1057,7 +1157,7 @@ titleStrip.addEventListener('pointermove',ev=>{
  if(!ev.isTrusted||!dragStart||ev.pointerId!==dragStart[0]||!(ev.buttons&1)){dragStart=null;return;}
  if(Math.hypot(ev.clientX-dragStart[1],ev.clientY-dragStart[2])<5)return;
  dragStart=null;
- send('window-drag');
+ send('window-drag',glassPrefs.chronicle?'showcase':undefined);
 });
 for(const event of ['pointerup','pointercancel','pointerleave'])titleStrip.addEventListener(event,()=>{dragStart=null;});
 titleStrip.addEventListener('dblclick',ev=>{

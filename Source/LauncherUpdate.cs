@@ -19,6 +19,8 @@ internal static class LauncherUpdate
 {
     internal const string PublicKeyResource = "EldenRingLauncher.UpdatePublicKey.pem";
     internal const string ReleaseApi = "https://api.github.com/repos/lovudzi/EldenRing-Reforged-Coop-Launcher/releases/latest";
+    // The Windows host uses this seam to coordinate with the optional native tray.
+    internal static Action<string,Action> ReplaceOwnedImage { get; set; } = (_,change) => change();
     internal const string WorkerArgument = "--apply-launcher-update";
     internal const long MaxFileBytes = 768L * 1024 * 1024;
     private const int MaxManifestBytes = 16384;
@@ -122,13 +124,15 @@ internal static class LauncherUpdate
         await CopyLimitedAsync(body,metadata,MaxReleaseBytes,ct).ConfigureAwait(false);
         return metadata.ToArray();
     }
-    internal static async Task<int?> LatestRevisionAsync(CancellationToken ct) {
+    internal static async Task<int?> LatestRevisionAsync(CancellationToken ct) => (await LatestVersionAsync(ct).ConfigureAwait(false))?.Major;
+
+    internal static async Task<Version?> LatestVersionAsync(CancellationToken ct) {
         using var deadline=CancellationTokenSource.CreateLinkedTokenSource(ct);
         deadline.CancelAfter(TimeSpan.FromSeconds(20));
         using var client=GithubClient(TimeSpan.FromSeconds(20));
         try {
             var data=await LatestReleaseAsync(client,deadline.Token).ConfigureAwait(false);
-            return data is null?null:ReleaseRevision(data);
+            return data is null?null:FullReleaseVersion(data);
         }catch(OperationCanceledException) when(!ct.IsCancellationRequested) {
             throw new IOException("GitHub не ответил на запрос проверки обновления.");
         }
@@ -599,7 +603,14 @@ internal static class LauncherUpdate
             CheckNoReparsePoints(target);
             CheckNoReparsePoints(replacement);
             if (File.Exists(backup)) throw new IOException("Резервная копия с таким именем уже существует.");
-            File.Replace(replacement, target, backup, ignoreMetadataErrors: false);
+            ReplaceOwnedImage(target,()=>{
+                // Check after waiting for the tray and again on sharing-violation retry.
+                var games=Process.GetProcessesByName("eldenring");
+                try {
+                    if(games.Any(p=>!p.HasExited))throw new IOException("Elden Ring запущен. Обновление отложено, EXE не изменён.");
+                }finally{foreach(var game in games)game.Dispose();}
+                File.Replace(replacement,target,backup,ignoreMetadataErrors:false);
+            });
             didSwap = true;
             var start = new ProcessStartInfo(target) { WorkingDirectory = directory, UseShellExecute = false };
             start.ArgumentList.Add("--cleanup-launcher-update");
@@ -618,7 +629,7 @@ internal static class LauncherUpdate
                 if (File.Exists(target))
                 {
                     CheckNoReparsePoints(target);
-                    File.Replace(backup, target, null, ignoreMetadataErrors: false);
+                    ReplaceOwnedImage(target,()=>File.Replace(backup,target,null,ignoreMetadataErrors:false));
                 }
                 else File.Move(backup, target);
             }

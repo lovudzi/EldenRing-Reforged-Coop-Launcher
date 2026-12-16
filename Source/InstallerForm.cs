@@ -252,8 +252,10 @@ internal sealed class InstallerForm : Form
                 throw new IOException("Не удалось подтвердить папку удаления.");
             try {using var parent=Process.GetProcessById(pid);if(!parent.WaitForExit(15000))throw new IOException("Закройте Elden Ring Launcher.");}
             catch(ArgumentException){}
-            Disk.Check(installed);File.Delete(installed);
+            Disk.Check(installed);
+            LauncherTray.ReplaceOwnedImage(installed,()=>File.Delete(installed));
             var warnings=new List<string>();
+            try{LauncherTray.ClearStartup(installed);}catch(Exception e) when(ContentScan.Recoverable(e)||e is System.Security.SecurityException){warnings.Add("Автозапуск помощника: "+e.Message);}
             LauncherShellShortcuts.TryShortcut("«Пуск»",()=>LauncherShellShortcuts.StartShortcut,installed,false,warnings);
             LauncherShellShortcuts.TryShortcut("рабочий стол",()=>LauncherShellShortcuts.DesktopShortcut,installed,false,warnings);
             Registry.CurrentUser.DeleteSubKeyTree(SetupRules.RegistryKey,false);

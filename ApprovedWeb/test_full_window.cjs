@@ -12,8 +12,9 @@ async function assertFrame(p,comment){
     const app=rect('.app'), c=rect('#window-close'), header=rect('.topbar');
     return {over:[...document.querySelectorAll('body *')].filter(e=>e.getBoundingClientRect().right>document.documentElement.clientWidth+1).slice(0,20).map(e=>[e.tagName,e.className,e.getBoundingClientRect().right]),viewport:document.documentElement.clientWidth,scrollWidth:document.documentElement.scrollWidth,
       app:[app.left,app.right],close:[c.left,c.right,c.top,c.bottom],header:[header.left,header.right,header.top,header.bottom],
-      hit:document.elementFromPoint(c.left+c.width/2,c.top+c.height/2)?.closest('#window-close')!=null};
+      outerScroll:document.scrollingElement.scrollTop,bodyScroll:document.scrollingElement.scrollHeight,viewportHeight:document.documentElement.clientHeight,hit:document.elementFromPoint(c.left+c.width/2,c.top+c.height/2)?.closest('#window-close')!=null};
   });
+  assert(r.outerScroll===0&&r.bodyScroll<=r.viewportHeight+1,comment+' outer scrollbar '+JSON.stringify(r));
   assert(r.scrollWidth<=r.viewport+1,comment+' horizontal overflow '+JSON.stringify(r));
   assert(Math.abs(r.app[0])<2&&Math.abs(r.app[1]-r.viewport)<2,comment+' inset app '+JSON.stringify(r));
   assert(Math.abs(r.close[1]-r.header[1])<2&&r.close[1]<=r.viewport+1&&r.hit,comment+' close '+JSON.stringify(r));
@@ -31,13 +32,13 @@ async function assertFrame(p,comment){
      window.host('quest-progress',qs);
    },{compact,hero,qs});
    for(const route of ['home','mods','character','network','screen','settings']){
-    await page.evaluate(route=>{location.hash=route;window.scrollTo(0,0)},route);
+    await page.evaluate(route=>{location.hash=route;document.querySelector('main').scrollTop=0},route);
     await page.waitForFunction(([want])=>S.page===want,[route]);
     await assertFrame(page,[w,h,compact,route].join('x'));
-    await page.evaluate(()=>window.scrollTo(0,document.documentElement.scrollHeight));
+    await page.evaluate(()=>document.querySelector('main').scrollTop=document.querySelector('main').scrollHeight);
     await assertFrame(page,[w,h,compact,route,'scroll'].join('x'));
    }
-   await page.evaluate(()=>{location.hash='home';window.scrollTo(0,0)});
+   await page.evaluate(()=>{location.hash='home';document.querySelector('main').scrollTop=0});
    await page.waitForFunction(()=>S.page==='home');
    const home=await page.evaluate(()=>{
      const hero=document.querySelector('.hero-card'), info=hero.querySelector('.fill'), act=hero.querySelector('.button');

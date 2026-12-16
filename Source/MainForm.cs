@@ -91,6 +91,7 @@ internal sealed partial class MainForm : FramelessForm
             networkArmed=true;RefreshSummary();
             ApplyEnabled();gameInputPoll.Start();
             _=StartApprovedWeb();
+            _=WatchLauncherUpdates();
             if(startupWarning is not null)SetStatus(startupWarning,true);
             var savedErr=config.Reforged;
             await RestoreErrAtStartup();
@@ -102,6 +103,7 @@ internal sealed partial class MainForm : FramelessForm
             if(!closing&&!SignatureIndex.Eq(savedErr,config.Reforged))await RestoreErrAtStartup();
             if(!closing)watcher.Start();
             if(pending!=null&&!closing){webTransport="tier";await net.Resume(pending);}
+            autoUpdatesStartupComplete=true;
         };
         FormClosing+=(_,e)=>{
             if(busy&&(config.Enabled.HasFlag(Mods.Reforged)||GameLauncher.GameRunning())&&e.CloseReason==CloseReason.UserClosing){

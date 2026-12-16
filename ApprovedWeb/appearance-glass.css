@@ -14,3 +14,78 @@ body[data-scene]:not(.game-visuals-paused) .world-backdrop{opacity:.64}
 body[data-scene]:not(.game-visuals-paused).theme-custom .world-backdrop{opacity:.72}
 body[data-scene] .modal.panel{background:var(--scene-glass)}
 [data-input="panel-opacity"],[data-input="ui-volume"]{width:100%;min-width:0;margin-inline:0}
+
+/* R271: a single content well stays below the window controls. */
+html,body{height:100%;margin:0;overflow:hidden}
+.app,.surface{height:100%;min-height:0;min-block-size:0}
+.app{overflow:hidden}
+.surface{display:grid;grid-template-rows:auto minmax(0,1fr) auto;overflow:hidden;position:relative;isolation:isolate}
+.topbar,body.compact-demo .topbar{position:relative;top:auto;z-index:4}
+.rail{position:relative;top:auto;height:auto;min-block-size:0;overflow-y:auto;overflow-x:hidden}
+main{max-inline-size:none;min-block-size:0;overflow:auto;overscroll-behavior:contain;scroll-padding-block:12px;position:relative;z-index:1}
+.statusbar{position:relative;z-index:2;min-block-size:38px;align-items:center}
+main,.rail,.modal{scrollbar-width:thin;scrollbar-color:var(--scene-border) transparent}
+main::-webkit-scrollbar,.rail::-webkit-scrollbar,.modal::-webkit-scrollbar{width:7px;height:7px}
+main::-webkit-scrollbar-thumb,.rail::-webkit-scrollbar-thumb,.modal::-webkit-scrollbar-thumb{background:var(--scene-border);border-radius:8px}
+.mod-grid{align-items:start}
+.mod-row{align-items:start;grid-auto-rows:min-content}
+.mod-row>.switch{align-self:center}
+@media(max-width:480px){.app{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}.rail{block-size:auto;padding:5px 6px;overflow:hidden}#nav{overflow:hidden;gap:3px}#nav>.nav-link{flex:1 1 0;padding-inline:0;min-inline-size:0}#nav>.nav-link .nav-short{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-inline-size:100%}.statusbar{min-block-size:32px}}
+
+/* Etched edges and one cursor-tinted highlight, separate from text contrast. */
+body{--glass-edge:#ffffff22;--glass-shadow:#03071042;--glass-halo:#e8c98623;--gloss-x:68%;--gloss-y:10%}
+body:is([data-scene=morning],[data-scene=day]){--glass-edge:#ffffff73;--glass-shadow:#3b32122f;--glass-halo:#fffbda55}
+body[data-scene]:not(.game-visuals-paused):not(.effects-quiet) .surface:before{content:"";position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse 42% 34% at var(--gloss-x) var(--gloss-y),var(--glass-halo),transparent);z-index:0}
+body[data-scene]:not(.game-visuals-paused):not(.effects-quiet) :is(.panel:not(.modal),.mod-row){
+ background:linear-gradient(148deg,var(--glass-edge),transparent 30%),linear-gradient(150deg,color-mix(in srgb,var(--scene-glass) var(--panel-opacity),transparent),color-mix(in srgb,var(--scene-tone) var(--panel-opacity),transparent));
+ box-shadow:inset 0 1px var(--glass-edge),0 5px 22px var(--glass-shadow);
+ backdrop-filter:blur(8px) saturate(114%);
+}
+body[data-scene]:not(.game-visuals-paused):not(.effects-quiet) .mod-row.on{border-color:color-mix(in srgb,var(--scene-border),var(--scene-press) 30%)}
+body[data-scene]:not(.game-visuals-paused):not(.effects-quiet) .rail{background:linear-gradient(168deg,color-mix(in srgb,var(--scene-crest) 94%,transparent),color-mix(in srgb,var(--scene-tone) 88%,transparent));box-shadow:inset -1px 0 var(--glass-edge)}
+body[data-scene]:not(.game-visuals-paused):not(.effects-quiet) :is(.topbar,.statusbar){box-shadow:inset 0 1px var(--glass-edge);background:linear-gradient(95deg,color-mix(in srgb,var(--scene-crest) 96%,transparent),color-mix(in srgb,var(--scene-tone) 92%,transparent))}
+body[data-scene] :is(.fact-list,.segmented){background:color-mix(in srgb,var(--scene-crest) 48%,transparent);border-radius:9px}
+body[data-scene] .fact-list{overflow:hidden;padding-inline:10px}
+body[data-scene] .fact{border-color:var(--scene-border)}
+body[data-scene] .mini-icon{background:color-mix(in srgb,var(--scene-button) 86%,transparent);border-color:var(--scene-border);color:var(--gold-hi)}
+body[data-scene] :is(.button,.icon-button,.nav-link,.segmented button,.switch):not(:disabled):hover{box-shadow:inset 0 1px var(--glass-edge),0 3px 10px var(--glass-shadow)}
+body[data-scene] :is(.button,.icon-button,.window-button,.nav-link,.switch,select,input):focus-visible{outline:2px solid var(--gold-hi);outline-offset:2px}
+body[data-scene] .window-button:focus-visible{outline-offset:-3px}
+body[data-scene] :is(.button,.segmented button,select,input):disabled{opacity:.72}
+body[data-scene]:is(.effects-quiet,.game-visuals-paused) :is(.panel,.mod-row,.rail,.topbar,.statusbar){backdrop-filter:none;box-shadow:none;background:linear-gradient(150deg,var(--scene-glass),var(--scene-tone))}
+body.alt-chronicle main{max-inline-size:1360px;margin-inline:auto}
+body.alt-chronicle .hero-layout{grid-template-columns:minmax(0,1fr)}
+body.alt-chronicle .scene{min-height:clamp(280px,44vh,510px)}
+body.alt-chronicle .scene h1{max-inline-size:min(100%,17ch)}
+body.alt-chronicle .assembly{display:grid;grid-template-columns:minmax(0,1fr);align-content:start}
+@media(min-width:1050px){body.alt-chronicle .mod-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(prefers-reduced-motion:reduce){body[data-scene] .surface:before{display:none!important}}
+
+/* Modal glass uses a higher tint so dialog text remains legible over busy artwork. */
+body{--gloss-scroll:0%;--modal-shade:#10121b90}
+body:is([data-scene=morning],[data-scene=day]){--modal-shade:#302b206b}
+body[data-scene]:not(.game-visuals-paused):not(.effects-quiet) .surface:before{
+ background:radial-gradient(ellipse 42% 34% at var(--gloss-x) calc(var(--gloss-y) + var(--gloss-scroll)),var(--glass-halo),transparent)
+}
+body[data-scene]:not(.game-visuals-paused):not(.effects-quiet) :is(.topbar,.statusbar,.rail){backdrop-filter:blur(8px) saturate(115%)}
+body[data-scene]:not(.game-visuals-paused):not(.effects-quiet) dialog.modal{
+ background:linear-gradient(151deg,var(--glass-edge),transparent 30%),linear-gradient(135deg,color-mix(in srgb,var(--scene-glass) 91%,transparent),color-mix(in srgb,var(--scene-tone) 88%,transparent));
+ backdrop-filter:blur(14px) saturate(120%);box-shadow:inset 0 1px var(--glass-edge),0 25px 64px var(--glass-shadow)
+}
+body[data-scene]:not(.effects-quiet) dialog.modal::backdrop{background:var(--modal-shade);backdrop-filter:blur(3px) saturate(90%)}
+.update-banner{border-inline-start:3px solid var(--gold-hi);margin-block:0 16px}
+.update-banner h2{color:var(--gold-hi)}
+@media(min-width:481px){
+ body.alt-chronicle .app{grid-template-columns:66px minmax(0,1fr)}
+ body.alt-chronicle .rail{padding-inline:8px}
+ body.alt-chronicle .brand{justify-content:center;padding-inline:0;margin-bottom:16px}
+ body.alt-chronicle :is(.brand-copy,.rail-caption,.nav-link span,.rail-foot){display:none}
+ body.alt-chronicle .nav-link{justify-content:center;padding-inline:10px}
+ body.alt-chronicle .nav-link.active:after{left:-9px}
+}
+body.alt-chronicle .scene{min-height:clamp(280px,48vh,540px)}
+body.alt-chronicle .scene .scene-content{padding-block-end:clamp(24px,4vw,48px)}
+body.alt-chronicle .scene .lead{max-width:38ch}
+body.alt-chronicle .home-bottom{grid-template-columns:minmax(0,1.3fr) minmax(0,1fr)}
+@media(max-width:740px){body.alt-chronicle .home-bottom{grid-template-columns:minmax(0,1fr)}}
+@media(max-height:520px) and (min-width:481px){.rail .brand{margin-block-end:12px}.rail .rail-caption{margin-block-end:6px}.nav-link{min-height:37px}.rail-foot{margin-block-start:12px}}

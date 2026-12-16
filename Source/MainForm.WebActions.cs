@@ -265,15 +265,22 @@ internal sealed partial class MainForm {
     }
 
     private async Task WebUpdate(bool fromGitHub,string path) {
+        if(manualLauncherUpdate||WebLocked())return;
+        manualLauncherUpdate=true;
+        try{await WebUpdateCore(fromGitHub,path);}
+        finally{manualLauncherUpdate=false;}
+    }
+
+    private async Task WebUpdateCore(bool fromGitHub,string path) {
         if(!WebUpdatePin.Value) {
             string reason="Эта сборка не содержит закреплённого ключа издателя. Автоматическая установка отключена.";
             if(fromGitHub) {
                 await Exclusive("Проверяю GitHub Releases…",async ct=>{
-                    int? latest=await LauncherUpdate.LatestRevisionAsync(ct);
+                    Version? latest=await LauncherUpdate.LatestVersionAsync(ct);
                     string repoText=latest switch {
                         null=>"В репозитории пока нет опубликованных релизов.",
-                        int n when n>LauncherUpdate.CurrentVersion.Major=>$"На GitHub есть R{n}.",
-                        int n=>$"Новых ревизий на GitHub нет. Последняя: R{n}."
+                        Version n when n>LauncherUpdate.CurrentVersion=>$"На GitHub есть R{n.ToString(3)}.",
+                        Version n=>$"Новых ревизий на GitHub нет. Последняя: R{n.ToString(3)}."
                     };
                     NoticeWeb("Обновление лаунчера",repoText+" "+reason);
                 },refresh:false);

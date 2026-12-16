@@ -31,8 +31,30 @@ internal class FramelessForm : Form
         var next=new Padding(customChrome&&sizingBorder&&WindowState==FormWindowState.Normal?Grip:0);
         if(Padding!=next)Padding=next;
     }
+    // This is our HWND only. Keep WS_THICKFRAME for native resize/snap but do
+    // not let Windows 11 draw a separate bright outline around the WebView.
+    protected void RepairOwnedChrome() {
+        if(!customChrome||!OperatingSystem.IsWindows()||!IsHandleCreated||IsDisposed)return;
+        ApplyChromePadding();
+        if(OperatingSystem.IsWindowsVersionAtLeast(10,0,22000)) {
+            const int DwmBorderColor=34;
+            uint noBorder=0xFFFFFFFE;
+            _=DwmSetWindowAttribute(Handle,DwmBorderColor,in noBorder,sizeof(uint));
+        }
+        // FRAMECHANGED sends NCCALCSIZE and recomputes the full client area
+        // without changing window position, activation or z-order.
+        _=SetWindowPos(Handle,IntPtr.Zero,0,0,0,0,0x0001|0x0002|0x0004|0x0010|0x0020|0x0200);
+        Invalidate(true);
+    }
+
+    protected override void OnHandleCreated(EventArgs e) {
+        base.OnHandleCreated(e);
+        if(customChrome)RepairOwnedChrome();
+    }
     protected override void OnResize(EventArgs e){base.OnResize(e);ApplyChromePadding();}
-    protected override void OnDpiChanged(DpiChangedEventArgs e){base.OnDpiChanged(e);ApplyChromePadding();}
+    protected override void OnDpiChanged(DpiChangedEventArgs e){base.OnDpiChanged(e);RepairOwnedChrome();}
+    protected override void OnSystemColorsChanged(EventArgs e){base.OnSystemColorsChanged(e);RepairOwnedChrome();}
+
 
     protected void ToggleWindowMaximize() {
         if(!sizingBorder&&customChrome)return;
@@ -94,6 +116,9 @@ internal class FramelessForm : Form
     [StructLayout(LayoutKind.Sequential)] private struct MinMaxInfo {
         public NativePoint Reserved,MaxSize,MaxPosition,MinTrackSize,MaxTrackSize;
     }
+    [DllImport("dwmapi.dll")] private static extern int DwmSetWindowAttribute(IntPtr hwnd,int attribute,in uint value,int size);
+    [DllImport("user32.dll")] [return:MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetWindowPos(IntPtr hwnd,IntPtr after,int x,int y,int cx,int cy,uint flags);
     [DllImport("user32.dll")] [return:MarshalAs(UnmanagedType.Bool)] private static extern bool GetCursorPos(out NativePoint point);
     [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int key);
     [DllImport("user32.dll")] [return:MarshalAs(UnmanagedType.Bool)] private static extern bool ReleaseCapture();

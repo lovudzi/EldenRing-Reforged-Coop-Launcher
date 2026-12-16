@@ -106,6 +106,11 @@ internal sealed class ApprovedWebHost : UserControl
         await landing.Task.WaitAsync(TimeSpan.FromSeconds(15));
     }
 
+    internal async Task<bool> IsUpdateDialogClosedAsync() {
+        if(!ready||failed||IsDisposed||view.CoreWebView2 is not {} core||!IsDocument(core.Source))return false;
+        return await core.ExecuteScriptAsync("!document.querySelector('dialog[open]')").WaitAsync(TimeSpan.FromSeconds(2))=="true";
+    }
+
     private void Fail(string message)
     {
         if (failed || IsDisposed) return;

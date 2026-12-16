@@ -24,6 +24,12 @@ void Check(bool ok,string label){
     if(!ok)throw new InvalidOperationException(label);
     Console.WriteLine("PASS "+label);checks++;
 }
+Check((bool)Call("DependencyBootstrap","WindowsAntivirusBlock",new System.ComponentModel.Win32Exception(225))!,
+    "Windows malware block recognized");
+Check((bool)Call("DependencyBootstrap","WindowsAntivirusBlock",new IOException("wrapped",new System.ComponentModel.Win32Exception(226)))!,
+    "Windows quarantine nested in I/O error recognized");
+Check(!(bool)Call("DependencyBootstrap","WindowsAntivirusBlock",new System.ComponentModel.Win32Exception(5))!,
+    "generic access denial is not labeled as antivirus");
 var sandbox=Path.Combine(Path.GetTempPath(),"launcher-discovery-"+Guid.NewGuid().ToString("N"));
 Directory.CreateDirectory(sandbox);
 try {

@@ -63,8 +63,9 @@ assert all(x not in entries for x in ('DrSwizzler.dll','Packet.dll','wintun.dll'
 assert b'EldenRingLauncher.UpdatePublicKey.pem' in launcher
 assert pathlib.Path(__file__).parent.joinpath('Source/Definitions/UpdatePublicKey.pem').read_bytes() in launcher
 assert pathlib.Path(__file__).parent.joinpath('Source/ApprovedUi.zip').read_bytes() in launcher
-for cue in ('startup','tap','confirm'):
- assert pathlib.Path(__file__).parent.joinpath('Source','Audio',cue+'.wav').read_bytes() in launcher
+for pack in ('relic','parchment'):
+ for cue in ('startup','tap','confirm','hover','modal','tab'):
+  assert pathlib.Path(__file__).parent.joinpath('Source','Audio',pack+'-'+cue+'.wav').read_bytes() in launcher
 print('Embedded UI and WAV files verified. No embedded EasyTier Game or gbe_fork archive.')
 if len(sys.argv)>3 and sys.argv[3]=='--overlay':
  presentmon=pathlib.Path(__file__).parent.joinpath('Source','Tools','PresentMon-x64.exe').read_bytes()
