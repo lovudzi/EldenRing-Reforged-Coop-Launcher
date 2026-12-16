@@ -8,14 +8,16 @@ internal sealed class InstallerForm : Form
     private readonly TextBox path=new(){Width=386,Text=Path.Combine(Path.GetPathRoot(Environment.SystemDirectory)!,"EldenRingLauncher")};
     private readonly GameCheckBox desktop=new(){Text="Ярлык на рабочем столе",AutoSize=true,Checked=true};
     private readonly GameCheckBox startMenu=new(){Text="Ярлык в меню «Пуск»",AutoSize=true,Checked=true};
-    private readonly GameCheckBox launchOption=new(){Text="Открыть лаунчер после установки",AutoSize=true,Checked=true};
-    private readonly GameCheckBox pinOption=new(){Text="Показать, как закрепить на панели задач",AutoSize=true};
-    private readonly Label result=new(){Width=478,Height=88,AutoEllipsis=false};
-    private readonly Label headline=new(){Text="Установка лаунчера",AutoSize=true,Font=new Font("Segoe UI Semibold",21F)};
+    private readonly GameCheckBox launchOption=new(){Text="Открыть лаунчер",AutoSize=true,Checked=true};
+    private readonly GameCheckBox pinOption=new(){Text="Как закрепить на панели задач",AutoSize=true};
+    private readonly Label result=new(){AutoSize=true,AutoEllipsis=false};
+    private readonly Label headline=new(){Text="Установка лаунчера",Font=new Font("Segoe UI Semibold",21F)};
     private readonly GameButton install=new(){Text="УСТАНОВИТЬ",Primary=true,Width=180,Height=40};
     private readonly GameButton browse=new(){Text="Обзор…",Width=82,Height=34};
     private readonly Control pathRow;
-    private readonly Panel completion=new(){Width=478,Height=140,Visible=false};
+    private readonly FlowLayoutPanel completion=new(){
+        AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,FlowDirection=FlowDirection.TopDown,
+        WrapContents=false,Padding=new Padding(8,6,8,6),Tag="mod-card",Visible=false};
     private string? installedTarget;
     private bool busy;
 
@@ -49,8 +51,11 @@ internal sealed class InstallerForm : Form
         var scroll=new Panel{Dock=DockStyle.Fill,Padding=new Padding(26,20,20,12),AutoScroll=true};
         var stack=new FlowLayoutPanel{Dock=DockStyle.Top,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,FlowDirection=FlowDirection.TopDown,WrapContents=false};
         var hero=new Panel{Size=new Size(478,94),Tag="mod-card"};
-        headline.Location=new Point(13,10);
-        var caption=new Label{Text="Автономная установка для текущего пользователя Windows",AutoSize=true,Location=new Point(16,54)};
+        var caption=new Label{Text="Установка для текущего пользователя Windows"};
+        var hint=new ToolTip();
+        hint.SetToolTip(launchOption,"Открыть лаунчер после завершения установки");
+        hint.SetToolTip(pinOption,"Показать, как закрепить лаунчер на панели задач Windows");
+        Disposed+=(_,_)=>hint.Dispose();
         hero.Controls.Add(headline);hero.Controls.Add(caption);stack.Controls.Add(hero);
         Bitmap? backdrop=null;
         hero.Paint+=(_,e)=> {
@@ -69,11 +74,38 @@ internal sealed class InstallerForm : Form
         path.Dock=DockStyle.Fill;browse.Dock=DockStyle.Fill;
         location.Controls.Add(path,0,0);location.Controls.Add(browse,1,0);
         pathRow=location;stack.Controls.Add(pathRow);
-        var options=new FlowLayoutPanel{Dock=DockStyle.Fill,FlowDirection=FlowDirection.TopDown,WrapContents=false,Padding=new Padding(4),Tag="mod-card"};
-        options.Controls.Add(desktop);options.Controls.Add(startMenu);options.Controls.Add(pinOption);options.Controls.Add(launchOption);
-        completion.Controls.Add(options);stack.Controls.Add(completion);
+        completion.Controls.AddRange(new Control[]{desktop,startMenu,pinOption,launchOption});
+        stack.Controls.Add(completion);
         stack.Controls.Add(install);stack.Controls.Add(result);scroll.Controls.Add(stack);
         frame.Controls.Add(scroll);frame.Controls.Add(bar);panel.Controls.Add(frame);Controls.Add(panel);
+        // Keep the whole completion block in flow; its four rows must size from their
+        // actual scaled checkbox heights, not from a fixed pane hidden by «Готово».
+        bool reflowing=false;
+        void Reflow() {
+            if(reflowing||scroll.IsDisposed||scroll.ClientSize.Width<=0)return;
+            reflowing=true;
+            stack.SuspendLayout();
+            try {
+                int width=Math.Max(1,scroll.Width-scroll.Padding.Horizontal-stack.Padding.Horizontal-
+                    Math.Max(hero.Margin.Horizontal,location.Margin.Horizontal)-SystemInformation.VerticalScrollBarWidth);
+                hero.Width=location.Width=width;
+                completion.MinimumSize=new Size(Math.Max(1,width-completion.Margin.Horizontal+hero.Margin.Horizontal),0);
+                result.MaximumSize=new Size(Math.Max(1,width-result.Margin.Horizontal+hero.Margin.Horizontal),0);
+                int inset=LogicalToDeviceUnits(14),gap=LogicalToDeviceUnits(4);
+                int inside=Math.Max(1,width-2*inset);
+                int height(Label label)=>TextRenderer.MeasureText(label.Text,label.Font,
+                    new Size(inside,0),TextFormatFlags.WordBreak|TextFormatFlags.NoPrefix).Height+gap;
+                int top=inset,lh=height(headline),ch=height(caption);
+                headline.SetBounds(inset,top,inside,lh);
+                caption.SetBounds(inset,top+lh+gap,inside,ch);
+                hero.Height=top+lh+gap+ch+inset;
+            } finally {stack.ResumeLayout();reflowing=false;}
+        }
+        scroll.SizeChanged+=(_,_)=>Reflow();
+        headline.TextChanged+=(_,_)=>Reflow();
+        DpiChanged+=(_,_)=>Reflow();
+        completion.VisibleChanged+=(_,_)=>{if(completion.Visible&&IsHandleCreated)
+            BeginInvoke(()=>{Reflow();scroll.ScrollControlIntoView(completion);});};
         string setupTheme="windows";
         using(var key=Registry.CurrentUser.OpenSubKey(SetupRules.RegistryKey))
             if(key?.GetValue("InstallLocation") is string previous) {
@@ -105,14 +137,14 @@ internal sealed class InstallerForm : Form
             panel.BackColor=ThemeControls.Gold;
             frame.BackColor=ThemeControls.Obsidian;
             bar.BackColor=ThemeControls.Card;title.ForeColor=ThemeControls.Gold;
-            options.BackColor=ThemeControls.Card;
+            completion.BackColor=ThemeControls.Card;
             headline.BackColor=caption.BackColor=mark.BackColor=Color.Transparent;
             Invalidate(true);
         }
         themeTimer.Tick+=(_,_)=>RefreshScene();
         RefreshScene();
         AcceptButton=install;
-        Shown+=(_,_)=>{ThemeControls.ClampToWorkArea(this);themeTimer.Start();};
+        Shown+=(_,_)=>{ThemeControls.ClampToWorkArea(this);Reflow();themeTimer.Start();};
         Disposed+=(_,_)=>{themeTimer.Dispose();backdrop?.Dispose();ThemeControls.InstallerScene=null;};
     }
 
