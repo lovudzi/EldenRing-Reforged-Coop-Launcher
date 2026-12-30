@@ -10,7 +10,7 @@ internal static partial class CharacterSaveStore {
     private static ulong StatU64(ReadOnlySpan<byte> b,int at)=>BinaryPrimitives.ReadUInt64LittleEndian(b[at..]);
     private static (int Stats,int Hash) StatOffsets(ReadOnlySpan<byte> body,ulong account) {
         uint version=StatU32(body,0);
-        if(version is not (251 or 252))throw new IOException("Версия персонажа не подтверждена для записи характеристик.");
+        if(version is not (251 or 252 or 262))throw new IOException("Версия персонажа не подтверждена для записи характеристик.");
         int pgd=0x20;
         for(int i=0;i<5120;i++){
             uint h=StatU32(body,pgd);
@@ -49,10 +49,14 @@ internal static partial class CharacterSaveStore {
     }
     private static (int Stats,int Hash,int Slot) VerifiedStatOffsets(byte[] data,string account,int index) {
         if(index is <1 or >10||data.Length!=0x1BA03D0||!CharacterSaveStore.Account(account)||
-           StatU32(data,StatSaveSummary+16)!=252||
            StatU64(data,StatSaveSummary+20)!=ulong.Parse(account,CultureInfo.InvariantCulture))
             throw new IOException("Формат или владелец сохранения не подтверждены для записи характеристик.");
         int start=StatSaveStart+(index-1)*StatSaveBlock;
+        uint summaryVersion=StatU32(data,StatSaveSummary+16),slotVersion=StatU32(data,start+16);
+        // Keep mutually confirmed summary and character revisions; 262 uses
+        // the same guarded sections on the checked ordinary .co2/.voice saves.
+        if(!((summaryVersion==252&&slotVersion is 251 or 252)||(summaryVersion==262&&slotVersion==262)))
+            throw new IOException("Версии сводки и персонажа не подтверждены для записи характеристик.");
         var (stats,hash)=StatOffsets(data.AsSpan(start+16,StatSaveBlock-16),ulong.Parse(account,CultureInfo.InvariantCulture));
         return(start+16+stats,start+16+hash,start);
     }

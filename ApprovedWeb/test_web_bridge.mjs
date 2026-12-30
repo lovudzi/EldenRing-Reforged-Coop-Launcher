@@ -336,3 +336,31 @@ host('state',{running:true});
 run("handle('skip-intro-logos')");
 assert.equal(sent.length,noNew);
 console.log('PASS R274 statistics, coverage, switch and game lock.');
+
+run('closeDialog()');
+host('state',{running:false,busy:false,mods:{coop:true},transport:'tier',
+ networkFriends:[{id:'homeSaved',nick:'Гость <img>',present:false,canAct:true}],
+ networkPlayers:[{id:'homeNow',nick:'Напарник',present:true,canAct:true},{id:'dead',nick:'Не подтверждён',present:false,canAct:true}]});
+assert.match(route('home'),/data-action="open-friends" aria-label="Друзья" aria-haspopup="dialog"/);
+const beforeHomeFriends=sent.length;
+run("handle('open-friends')");
+const hm=els.get('dialog'), hb=els.get('dialog-body');
+assert.equal(hm.open,true);
+assert.match(hb.innerHTML,/Гость &lt;img&gt;/);
+assert.match(hb.innerHTML,/data-action="friend-save" data-arg="homeNow"/);
+assert.doesNotMatch(hb.innerHTML,/Не подтверждён|<section class="panel"/);
+assert.ok(sent.slice(beforeHomeFriends).every(x=>x.action==='ui-modal'));
+const beforeFriendAction=sent.length;
+run("handle('friend-join','homeSaved');handle('friend-save','homeNow')");
+assert.deepEqual(sent.slice(beforeFriendAction),[{action:'friend-join',arg:'homeSaved'},{action:'friend-save',arg:'homeNow'}]);
+const fr=makeEl(), qf=hm.querySelector;
+hm.querySelector=selector=>selector==='#friends-dialog-content'?fr:qf.call(hm,selector);
+host('state',{transport:'lan',networkFriends:[{id:'homeLAN',nick:'Не показывать LAN',canAct:true}],networkPlayers:[{id:'homeLAN2',nick:'Не показывать IP',present:true,canAct:true}]});
+assert.match(fr.innerHTML,/Здесь отображаются только друзья EasyTier Game/);
+assert.doesNotMatch(fr.innerHTML,/Не показывать|friend-save|friend-join|IPv4/);
+assert.equal(q(),true);assert.equal(hm.open,false);
+run("handle('open-friends')");
+hm.events.cancel({preventDefault(){}});
+assert.equal(hm.open,false);
+hm.querySelector=qf;
+console.log('PASS home round Friends shortcut, actual roster commands, LAN guard, Q and Escape.');

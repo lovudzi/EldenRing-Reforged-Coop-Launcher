@@ -4,6 +4,7 @@ const P={
   home:'<path d="M3 11 12 4l9 7M5 10v10h14V10M10 20v-6h4v6"/>',
   mods:'<path d="m12 3 9 5-9 5-9-5 9-5Zm-9 9 9 5 9-5M3 16l9 5 9-5"/>',
   hero:'<circle cx="12" cy="7" r="3.3"/><path d="M5 20v-2a7 7 0 0 1 14 0v2M3 20h18"/>',
+  friends:'<circle cx="9" cy="7" r="3"/><path d="M3 19v-2a6 6 0 0 1 12 0v2m1-15a3 3 0 0 1 0 6m5 9v-2a6 6 0 0 0-4-5"/>',
   network:'<circle cx="12" cy="5" r="2"/><circle cx="5" cy="18" r="2"/><circle cx="19" cy="18" r="2"/><path d="m11 7-5 9m7-9 5 9M7 18h10"/>',
   screen:'<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/>',
   settings:'<path d="M5 7h14M5 17h14"/><circle cx="9" cy="7" r="2.1" fill="currentColor"/><circle cx="15" cy="17" r="2.1" fill="currentColor"/>',
@@ -467,7 +468,7 @@ function viewHome(){
  '<div class="fact">'+icon('network',17)+'<span>'+e(n.text)+'</span><span class="dot '+n.state+'"></span></div></div>'+
  button('Открыть сборку','go',{arg:'mods',cls:'ghost',glyph:'arrow'})+'</aside></div>'+
  '<div class="home-bottom"><section class="panel compact hero-card"><img class="hero-avatar" src="hero.webp" alt=""><div class="fill"><div class="eyebrow no-rule">ВЫБРАННЫЙ ГЕРОЙ</div><h3>'+characterTip(e(h.name),heroProvenance(h,picked))+mainHeroCrown(h)+'</h3><div class="muted small">'+(h.level?e([heroMeta(h,picked),h.time].filter(Boolean).join(' · ')):'Выберите персонажа')+'</div>'+homeQuestLine(h)+mainHeroControl()+'</div>'+button('К персонажу','go',{arg:'character',cls:'ghost',glyph:'arrow'})+'</section>'+
- '<section class="panel compact"><div class="row"><span class="dot '+n.state+'"></span><h3>'+e(n.text)+'</h3></div><div class="statline"><span>'+e(n.sub)+'</span>'+(!S.mods.coop?'':button('Сеть','go',{arg:'network',cls:'ghost'}))+'</div></section></div>'+launchSteps()+playStatsCard();
+ '<section class="panel compact"><div class="row home-network-head"><span class="dot '+n.state+'"></span><h3>'+e(n.text)+'</h3>'+homeFriendsButton()+'</div><div class="statline"><span>'+e(n.sub)+'</span>'+(!S.mods.coop?'':button('Сеть','go',{arg:'network',cls:'ghost'}))+'</div></section></div>'+launchSteps()+playStatsCard();
 }
 function toggle(label,value,action,arg,tip,locked=false){
  return '<span class="switch-wrap"'+(S.hints&&tip?' data-tip="'+e(locked?(S.running?'Заблокировано во время игры':'Недоступно сейчас'):tip)+'"':'')+'><button type="button" class="switch" role="switch" aria-label="'+e(label)+'" aria-checked="'+value+'" data-action="'+action+'" data-arg="'+e(arg)+'"'+(locked?' disabled':'')+'></button></span>';
@@ -487,14 +488,45 @@ function viewMods(){
  '<label class="field"><span class="field-label">Активный источник</span><select data-input="source" '+(locked()||!S.mods.coop?'disabled':'')+'><option value="auto"'+(S.source==='auto'?' selected':'')+'>Автоматически</option><option value="ext"'+(S.source==='ext'?' selected':'')+'>Внешний Seamless Co-op</option><option value="err"'+(S.source==='err'?' selected':'')+'>Копия в папке Reforged</option></select></label></section>'+
  '<section class="panel"><div class="panel-head"><h2>Быстрые действия</h2></div><div class="row">'+button('Папки','show-paths',{arg:'folders',glyph:'mods'})+button('Параметры','show-paths',{arg:'parameters',glyph:'settings'})+button('Адаптировать и проверить','adapt',{glyph:'shield',disabled:locked()})+button('Горячие клавиши','shortcuts',{glyph:'info'})+button('Перейти в соло','solo',{glyph:'shield',disabled:locked()})+'</div><p class="muted small" style="margin-top:11px">Ctrl + Shift + S выключает кооп и сеть лаунчера.</p></section></div></div>';
 }
+function homeFriendsButton(){
+ return '<button type="button" class="icon-button friends-shortcut" data-action="open-friends" aria-label="Друзья" aria-haspopup="dialog" title="Друзья EasyTier Game">'+icon('friends',19)+'</button>';
+}
+function friendRows(source){
+ return Array.isArray(source)?source.filter(x=>x&&typeof x.id==='string'&&typeof x.nick==='string'):[];
+}
+function networkFriendsContent(lockedActions){
+ const activeEasyTier=S.mods.coop===true&&S.transport!=='lan';
+ const friends=friendRows(S.networkFriends);
+ const peers=activeEasyTier?friendRows(S.networkPlayers).filter(x=>x.present===true):[];
+ return '<div class="friends-rows">'+(friends.length?friends.map(f=>'<div class="row friends-row">'+mini('hero')+'<div class="fill"><strong>'+e(f.nick)+'</strong><p class="small muted">'+(activeEasyTier&&f.present===true?'В этой комнате':'Присутствие не подтверждено')+'</p></div>'+
+ button('Подключиться','friend-join',{arg:f.id,glyph:'arrow',disabled:lockedActions||!activeEasyTier||f.canAct!==true})+button('Убрать','friend-remove',{arg:f.id,cls:'ghost',disabled:lockedActions||!activeEasyTier||f.canAct!==true})+'</div>').join(''):notice('Пока никого нет. Подключитесь к комнате EasyTier Game и сохраните участника.'))+'</div>'+
+ (peers.length?'<div class="divider"></div><h3>Участники текущей комнаты</h3><div class="friends-rows modal-scan">'+peers.map(p=>'<div class="row friends-row"><strong class="fill">'+e(p.nick)+'</strong>'+button('Добавить в друзья','friend-save',{arg:p.id,disabled:lockedActions||p.canAct!==true})+'</div>').join('')+'</div>':'');
+}
 function networkFriends(lockedActions){
- const friends=Array.isArray(S.networkFriends)?S.networkFriends:[];
- const peers=Array.isArray(S.networkPlayers)?S.networkPlayers:[];
- const roster=(list,render)=>list.map(render).join('');
- return '<section class="panel"><div class="panel-head"><div><h2>Друзья</h2><p class="muted small">Список хранится только на этом ПК. Подключение откроет сохранённую комнату, если приглашение ещё действует.</p></div>'+mini('hero')+'</div>'+
- '<div class="stack">'+(friends.length?roster(friends,f=>'<div class="row">'+mini('hero')+'<div class="fill"><strong>'+e(f.nick)+'</strong><p class="small muted">'+(f.present?'В этой комнате':'Присутствие не подтверждено')+'</p></div>'+
- button('Подключиться','friend-join',{arg:f.id,glyph:'arrow',disabled:lockedActions||!f.canAct})+button('Убрать','friend-remove',{arg:f.id,cls:'ghost',disabled:lockedActions||!f.canAct})+'</div>'):notice('Пока никого нет. Подключитесь к комнате EasyTier Game и сохраните участника.'))+'</div>'+
- (peers.length?'<div class="divider"></div><h3>Участники текущей комнаты</h3><div class="stack modal-scan">'+roster(peers,p=>'<div class="row"><strong class="fill">'+e(p.nick)+'</strong>'+button('Добавить в друзья','friend-save',{arg:p.id,disabled:lockedActions||!p.canAct})+'</div>')+'</div>':'')+'</section>';
+ return '<section class="panel"><div class="panel-head"><div><h2>Друзья</h2><p class="muted small">Список хранится только на этом ПК. Подключение откроет сохранённую комнату, если приглашение ещё действует.</p></div>'+mini('hero')+'</div>'+networkFriendsContent(lockedActions)+'</section>';
+}
+function friendsDialogHtml(){
+ const footer='<div class="row modal-scan">'+button('Открыть сеть и кооп','friends-network',{cls:'ghost',glyph:'arrow'})+'</div>';
+ if(S.transport==='lan')return notice('Здесь отображаются только друзья EasyTier Game. Для подключения выберите EasyTier Game на вкладке «Сеть и кооп».')+footer;
+ return '<p class="muted small modal-scan">Друзья EasyTier Game хранятся на этом ПК. Подключение использует сохранённое приглашение.</p>'+
+ (!S.mods.coop?notice('Для подключения включите Seamless Co-op.'):S.running?notice('Изменение подключения недоступно во время игры.'): '')+
+ '<div class="modal-scan">'+networkFriendsContent(locked())+'</div>'+footer;
+}
+let friendsDialogContent='';
+function showFriendsDialog(){
+ panel='friends';friendsDialogContent=friendsDialogHtml();
+ showDialog('Друзья','<div id="friends-dialog-content">'+friendsDialogContent+'</div>',{preservePanel:true});
+ dialog.querySelector('[data-action=close-dialog]')?.focus();
+}
+function refreshFriendsDialog(){
+ const next=friendsDialogHtml();if(next===friendsDialogContent)return;
+ const container=dialog.querySelector('#friends-dialog-content');if(!container)return;
+ const active=document.activeElement,focusWithin=active&&container.contains(active),arg=active?.dataset?.arg,action=active?.dataset?.action,scrollTop=dialog.scrollTop;
+ container.innerHTML=next;friendsDialogContent=next;dialog.scrollTop=scrollTop;
+ if(focusWithin){
+   const restore=[...container.querySelectorAll('button[data-action]')].find(el=>!el.disabled&&el.dataset.action===action&&el.dataset.arg===arg);
+   (restore||dialog.querySelector('[data-action=close-dialog]'))?.focus({preventScroll:true});
+ }
 }
 function viewNetwork(){
  const n=networkStatus(),lan=S.transport==='lan',ready=S.network==='ready'&&S.mods.coop;
@@ -764,7 +796,13 @@ function showDialog(title,body,{preservePaths=false,preservePanel=false}={}){
  if(opened||nextTitle)modalSound();
  drawToast();
 }
-dialog.addEventListener('close',()=>{if(!dialog.open){pathDialog='';panel='';transferDraft=null;if(activeConfirm){activeConfirm=false;send('confirm-answer','cancel');}drawToast();}});
+dialog.addEventListener('close',()=>{if(!dialog.open){
+ const restoreFriends=panel==='friends'&&S.page==='home';
+ pathDialog='';panel='';transferDraft=null;
+ if(activeConfirm){activeConfirm=false;send('confirm-answer','cancel');}
+ if(restoreFriends)main.querySelector('[data-action="open-friends"]')?.focus({preventScroll:true});
+ drawToast();
+}});
 dialog.addEventListener('cancel',ev=>{ev.preventDefault();closeDialog();});
 function isSteamSlot(slot){return /(?:^|\.)sl2$/i.test(String(slot).trim())||/^steam$/i.test(String(slot).trim());}
 function coopPasswordFields(){return '<label class="field modal-scan"><span class="field-label">Новый пароль Seamless Co-op</span><input id="new-coop-password" type="password" maxlength="180" autocomplete="new-password"></label>'+
@@ -839,6 +877,7 @@ function showTransfer(){
 }
 function refreshPanel(){
  if(!dialog.open||!panel||activeConfirm)return;
+ if(panel==='friends')return refreshFriendsDialog();
  const bindings={
    network:{'lan-auto':S.lanDiscoveryEnabled===true,'lan-copy':null,'lan-invite':null,'coop-password-save':null,'coop-password-generate':null},
    screen:{'fps-preset':null},character:{'save-sync':S.saveSync===true}
@@ -891,6 +930,8 @@ function requestCharacterProgress(){
 function handle(action,arg=''){
  switch(action){
  case 'go':return go(arg);
+ case 'open-friends':return showFriendsDialog();
+ case 'friends-network':closeDialog();return go('network');
  case 'scan-cancel':return send(action);
  case 'components-dismiss':hideComponentOffer=true;return render();
  case 'components-status':if(!locked()&&!componentWorking(componentInfo())&&componentInfo()?.canRefresh!==false)send(action);return;
